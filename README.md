@@ -1,2 +1,2 @@
-# abss-AI-WMA
+# abss-ai-wma
 demo version
