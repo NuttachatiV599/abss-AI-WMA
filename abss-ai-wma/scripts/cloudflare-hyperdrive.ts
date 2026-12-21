@@ -18,6 +18,10 @@ const env = (name: string): string => {
 };
 const token = env('CLOUDFLARE_API_TOKEN');
 const account = env('CLOUDFLARE_ACCOUNT_ID');
+if (/[\s"']|^bearer|curl/i.test(token)) {
+  throw new Error('CLOUDFLARE_API_TOKEN must hold only the token value: no "curl", "Bearer", quotes or spaces');
+}
+if (!/^[0-9a-f]{32}$/.test(account)) throw new Error('CLOUDFLARE_ACCOUNT_ID must be the 32-character account id');
 const db = new URL(env('DATABASE_URL'));
 
 const origin = {
@@ -40,10 +44,26 @@ async function cf<T>(method: string, path: string, body?: unknown): Promise<T> {
   });
   const json = await res.json() as { success: boolean; result: T; errors: { message: string }[] };
   if (!json.success) {
-    throw new Error(`Cloudflare API ${method} hyperdrive${path}: ${json.errors.map((e) => e.message).join('; ') || res.status}`);
+    const hint = res.status === 403 || /auth/i.test(JSON.stringify(json.errors))
+      ? ' (the token is valid but lacks "Account · Hyperdrive · Edit", or the account id is not the token\'s account)' : '';
+    throw new Error(`Cloudflare API ${method} hyperdrive${path}: ${json.errors.map((e) => e.message).join('; ') || res.status}${hint}`);
   }
   return json.result;
 }
+
+// Tell a bad token apart from a token that lacks the Hyperdrive permission: both answer "Authentication error".
+async function verifyToken(): Promise<void> {
+  for (const url of [`https://api.cloudflare.com/client/v4/accounts/${account}/tokens/verify`, 'https://api.cloudflare.com/client/v4/user/tokens/verify']) {
+    const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+    const json = await res.json() as { success: boolean; result?: { status: string } };
+    if (json.success) {
+      console.log(`API token is ${json.result?.status ?? 'valid'}`);
+      return;
+    }
+  }
+  throw new Error('CLOUDFLARE_API_TOKEN is not a valid token (copy it again, value only), or it was made for another account than CLOUDFLARE_ACCOUNT_ID');
+}
+await verifyToken();
 
 type Config = { id: string; name: string };
 const desired = { name: NAME, origin, caching: { disabled: true } };
