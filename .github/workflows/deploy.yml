@@ -1,0 +1,91 @@
+# AWM: test every push and pull request; on main, update the database and deploy to Cloudflare.
+#
+# Secrets (GitHub → Settings → Secrets and variables → Actions → Secrets):
+#   CLOUDFLARE_API_TOKEN   token with Workers Scripts: Edit + Hyperdrive: Edit
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
+#   DATABASE_URL           Neon direct connection string (not the -pooler host)
+# Variable (optional, same page → Variables):
+#   SEED_DEMO              "1" (default) loads the pilot warehouse into an empty database; "0" leaves it empty
+
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: abss-ai-wma
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: abss-ai-wma/package-lock.json }
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      # Same shape as Neon: the owner is not a superuser, so migration 004 and RLS are tested for real.
+      - name: Database checks as a non-superuser owner
+        run: |
+          psql -v ON_ERROR_STOP=1 postgresql://postgres:postgres@localhost:5432/postgres \
+            -c "CREATE ROLE app_owner LOGIN PASSWORD 'pw' CREATEROLE" -c "CREATE DATABASE awm OWNER app_owner"
+          export DATABASE_URL=postgresql://app_owner:pw@localhost:5432/awm
+          SEED_DEMO=1 bash db/migrate.sh
+          bash db/migrate.sh
+          npm run db:test
+      - run: bash scripts/build-web.sh && npx wrangler deploy --dry-run --outdir /tmp/worker
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency: { group: deploy-production, cancel-in-progress: false }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SEED_DEMO: ${{ vars.SEED_DEMO || '1' }}
+    steps:
+      - name: Check secrets
+        id: secrets
+        working-directory: .
+        run: |
+          missing=""
+          for s in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID DATABASE_URL; do [ -n "${!s}" ] || missing="$missing $s"; done
+          if [ -n "$missing" ]; then
+            echo "::warning::Deploy skipped, missing secrets:$missing (see the setup guide)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with: { node-version: 22, cache: npm, cache-dependency-path: abss-ai-wma/package-lock.json }
+      - if: steps.secrets.outputs.ready == 'true'
+        run: npm ci
+      - name: Update database (new migrations only)
+        if: steps.secrets.outputs.ready == 'true'
+        run: bash db/migrate.sh
+      - name: Hyperdrive (caching off) → wrangler.jsonc
+        if: steps.secrets.outputs.ready == 'true'
+        run: node scripts/cloudflare-hyperdrive.ts
+      - name: Deploy Worker
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          bash scripts/build-web.sh
+          npx wrangler deploy | tee /tmp/deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          echo "### AWM is live: $url" >> "$GITHUB_STEP_SUMMARY"

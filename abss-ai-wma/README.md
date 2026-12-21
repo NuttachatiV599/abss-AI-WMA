@@ -17,9 +17,27 @@ Without Docker (Node 22.18+ and PostgreSQL 16):
 ```bash
 npm install
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/awm
-npm run db:reset && npm run db:seed
+SEED_DEMO=1 npm run db:migrate   # schema + pilot data, safe to re-run
 npm start                    # http://localhost:3000
 ```
+
+## Deploy to Cloudflare
+
+One Worker serves both the 3D twin (static assets) and the API, on one URL. Postgres stays real Postgres
+(Neon), reached through Hyperdrive. Pushing to `main` runs `.github/workflows/deploy.yml`:
+tests → `db/migrate.sh` (new migrations only) → `scripts/cloudflare-hyperdrive.ts` → `wrangler deploy`.
+
+| Needs | Where |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, Hyperdrive: Edit) | GitHub Actions secret |
+| `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret |
+| `DATABASE_URL` (Neon **direct** connection string) | GitHub Actions secret |
+| Cloudflare Access on the Worker | Cloudflare dashboard → Workers & Pages → awm → Access |
+
+Hyperdrive query caching is kept **off** on purpose: the tenant is set with `set_config()`, so two companies
+send identical SELECT text, and a cached answer would cross tenants.
+
+Try the Worker locally against your own Postgres: `npm run cf:dev` (uses `localConnectionString` in `wrangler.jsonc`).
 
 What the app does today:
 
@@ -41,8 +59,10 @@ The tenant comes from the `x-tenant-id` header (default: the pilot tenant) until
 | `packages/location-core` | Location codes, generating cells from templates, regeneration plans, split / merge, 3D coordinates |
 | `scripts/seed-demo.ts` | Pilot site: zone F1 (5.8 × 4.8 m, 9 cells × 100 cans) and one selective rack in zone A |
 | `db/tests/stock_and_rls.sql` | Integration checks: stock posting, unit conversion, blocked cells, tenant isolation |
-| `apps/server` | Fastify API (`src/routes.ts`) and the Three.js twin (`public/`) served from one process |
-| `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Builds the schema on first start, loads pilot data when `SEED_DEMO=1` |
+| `apps/server` | Hono API (`src/routes.ts`), run by Node (`src/main.ts`) or Cloudflare Workers (`src/worker.ts`), and the Three.js twin (`public/`) |
+| `db/migrate.sh`, `db/migrations/004_app_role_membership.sql` | Apply new migrations once each; let a non-superuser owner (Neon) switch to `awm_app` |
+| `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
+| `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
 ## Develop
 

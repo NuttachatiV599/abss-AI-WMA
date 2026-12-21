@@ -1,9 +1,9 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { Hono, type Context } from 'hono';
 import {
   generateLocations, planRegeneration, splitLocation, mergeLocations, resizeLocation, SiteEditError, assertTemplate,
   locationCenter, toThree,
 } from '../../../packages/location-core/src/index.ts';
-import { withTenant, type Tx } from './db.ts';
+import { withTenant, type Connect, type Tx } from './db.ts';
 import {
   loadProfiles, toTemplate, toRack, loadStoredLocations, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
@@ -12,9 +12,8 @@ const DEMO_TENANT = '00000000-0000-4000-8000-000000000001';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Until login exists, the tenant comes from a header (dev default: the pilot tenant). */
-function tenantOf(req: FastifyRequest): string {
-  const h = req.headers['x-tenant-id'];
-  const id = typeof h === 'string' ? h : DEMO_TENANT;
+function tenantOf(c: Context): string {
+  const id = c.req.header('x-tenant-id') ?? DEMO_TENANT;
   if (!UUID_RE.test(id)) throw httpError(400, 'x-tenant-id must be a UUID');
   return id;
 }
@@ -23,17 +22,47 @@ export function httpError(statusCode: number, message: string, details?: unknown
   return Object.assign(new Error(message), { statusCode, details });
 }
 
-export async function routes(app: FastifyInstance) {
-  const db = <T>(req: FastifyRequest, work: (tx: Tx) => Promise<T>) => withTenant(tenantOf(req), work);
+// Database errors become answers a person can act on.
+const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503': 400, '22P02': 400, '42501': 403 };
+const PG_MESSAGE: [RegExp, string][] = [
+  [/^insufficient free stock/, 'สต็อกที่ว่างให้เบิกไม่พอ (Lot / สถานะต้องตรงกัน)'],
+  [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
+  [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
+  [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
+];
+function translate(message: string): string {
+  for (const [re, thai] of PG_MESSAGE) {
+    const m = re.exec(message);
+    if (m) return thai.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? '');
+  }
+  return message;
+}
 
-  app.get('/api/health', async () => ({ ok: true }));
+/**
+ * The whole API as one Hono app. The same object runs on Node (main.ts) and on Cloudflare Workers (worker.ts);
+ * each host only says how to get a database connection for the current request.
+ */
+export function createApi(connectFor: (c: Context) => Connect) {
+  const app = new Hono();
+  /** Runs `work` in the request's tenant transaction and answers with its result as JSON. */
+  const reply = async <T>(c: Context, work: (tx: Tx) => Promise<T>) => c.json(await withTenant(connectFor(c), tenantOf(c), work) as any);
+  const body = async <B>(c: Context): Promise<B> => (await c.req.json().catch(() => ({}))) as B;
 
-  app.get('/api/warehouses', (req) => db(req, async (tx) =>
+  app.onError((err: any, c) => {
+    const status = err.statusCode ?? PG_STATUS[err.code] ?? 500;
+    if (status >= 500) console.error(err);
+    return c.json({ error: status >= 500 ? 'internal error' : translate(String(err.message)), details: err.details }, status);
+  });
+  app.notFound((c) => c.json({ error: 'not found' }, 404));
+
+  app.get('/api/health', (c) => c.json({ ok: true }));
+
+  app.get('/api/warehouses', (c) => reply(c, async (tx) =>
     (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm, track_handling_units FROM warehouses ORDER BY code')).rows));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.
-  app.get<{ Params: { id: string } }>('/api/warehouses/:id/scene', (req) => db(req, async (tx) => {
-    const wh = (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm FROM warehouses WHERE id = $1', [req.params.id])).rows[0];
+  app.get('/api/warehouses/:id/scene', (c) => reply(c, async (tx) => {
+    const wh = (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm FROM warehouses WHERE id = $1', [c.req.param('id')])).rows[0];
     if (!wh) throw httpError(404, 'warehouse not found');
     const zones = (await tx.query('SELECT id, code, name, zone_type FROM zones WHERE warehouse_id = $1 ORDER BY code', [wh.id])).rows;
     const racks = (await tx.query(
@@ -61,8 +90,8 @@ export async function routes(app: FastifyInstance) {
   }));
 
   // X-Ray search: a location code, a SKU, a product name or a lot.
-  app.get<{ Params: { id: string }; Querystring: { q?: string } }>('/api/warehouses/:id/search', (req) => db(req, async (tx) => {
-    const q = (req.query.q ?? '').trim();
+  app.get('/api/warehouses/:id/search', (c) => reply(c, async (tx) => {
+    const q = (c.req.query('q') ?? '').trim();
     if (q.length === 0) return [];
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     return (await tx.query(
@@ -72,14 +101,14 @@ export async function routes(app: FastifyInstance) {
          LEFT JOIN products p ON p.id = i.product_id
         WHERE l.warehouse_id = $1 AND l.status NOT IN ('retired', 'split', 'merged')
           AND (l.code ILIKE $2 OR p.sku ILIKE $2 OR p.name ILIKE $2 OR i.lot_no ILIKE $2)
-        ORDER BY l.pick_sequence, l.code LIMIT 500`, [req.params.id, like])).rows;
+        ORDER BY l.pick_sequence, l.code LIMIT 500`, [c.req.param('id'), like])).rows;
   }));
 
-  app.get<{ Params: { id: string } }>('/api/locations/:id', (req) => db(req, async (tx) => {
+  app.get('/api/locations/:id', (c) => reply(c, async (tx) => {
     const loc = (await tx.query(
       `SELECT l.*, o.occupancy, o.qty_in_capacity_uom, p.code AS profile_code, p.name AS profile_name
          FROM locations l JOIN v_location_occupancy o ON o.location_id = l.id
-         JOIN location_profiles p ON p.id = l.profile_id WHERE l.id = $1`, [req.params.id])).rows[0];
+         JOIN location_profiles p ON p.id = l.profile_id WHERE l.id = $1`, [c.req.param('id')])).rows[0];
     if (!loc) throw httpError(404, 'location not found');
     const stock = (await tx.query(
       `SELECT i.id, p.sku, p.name, p.base_uom, i.lot_no, i.expiry_date, i.stock_status, i.qty, i.qty_reserved, i.received_at
@@ -93,17 +122,17 @@ export async function routes(app: FastifyInstance) {
     return { ...loc, stock, history };
   }));
 
-  app.get('/api/products', (req) => db(req, async (tx) =>
+  app.get('/api/products', (c) => reply(c, async (tx) =>
     (await tx.query(
       `SELECT p.id, p.sku, p.name, p.base_uom, coalesce(json_agg(u.uom) FILTER (WHERE u.uom IS NOT NULL), '[]') AS uoms
          FROM products p LEFT JOIN product_uoms u ON u.product_id = p.id GROUP BY p.id ORDER BY p.sku`)).rows));
 
   // Receive, pick, transfer: everything goes through post_stock_movement().
-  app.post<{ Body: {
-    warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
-    fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
-  } }>('/api/movements', (req) => db(req, async (tx) => {
-    const b = req.body;
+  app.post('/api/movements', (c) => reply(c, async (tx) => {
+    const b = await body<{
+      warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
+      fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
+    }>(c);
     const product = (await tx.query('SELECT id FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
     const locId = async (code?: string) => {
@@ -121,7 +150,7 @@ export async function routes(app: FastifyInstance) {
     return { id };
   }));
 
-  app.get('/api/templates', (req) => db(req, async (tx) =>
+  app.get('/api/templates', (c) => reply(c, async (tx) =>
     (await tx.query(
       `SELECT t.*, (SELECT count(*) FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
                      WHERE r.template_id = t.id)::int AS rack_count
@@ -129,12 +158,11 @@ export async function routes(app: FastifyInstance) {
 
   // Template edits apply at once (พี่ต้อย's decision): every placed rack regenerates in the same transaction,
   // unless a cell holding stock would disappear — then nothing changes and the conflicts come back.
-  app.put<{ Params: { id: string }; Body: { bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number; positionsPerCell?: number } }>(
-    '/api/templates/:id', (req) => db(req, async (tx) => {
-      const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+  app.put('/api/templates/:id', (c) => reply(c, async (tx) => {
+      const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [c.req.param('id')])).rows[0];
       if (!before) throw httpError(404, 'template not found');
       if (before.tenant_id === null) throw httpError(403, 'built-in templates are read-only: copy it first');
-      const b = req.body;
+      const b = await body<{ bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number; positionsPerCell?: number }>(c);
       const template = toTemplate(before);
       if (b.bayWidthsMm) { template.bayWidthsMm = b.bayWidthsMm; template.bays = b.bayWidthsMm.length; }
       if (b.levelHeightsMm) { template.levelHeightsMm = b.levelHeightsMm; template.levels = b.levelHeightsMm.length; }
@@ -170,11 +198,11 @@ export async function routes(app: FastifyInstance) {
     }));
 
   // Site edits on one cell.
-  app.patch<{ Params: { id: string }; Body: { capacityQty?: number; widthMm?: number; depthMm?: number; status?: 'active' | 'blocked' } }>(
-    '/api/locations/:id', (req) => db(req, async (tx) => {
-      const loc = await loadStoredLocation(tx, req.params.id);
+  app.patch('/api/locations/:id', (c) => reply(c, async (tx) => {
+      const loc = await loadStoredLocation(tx, c.req.param('id'));
       if (!loc) throw httpError(404, 'location not found');
-      const { status, ...size } = req.body;
+      const req = await body<{ capacityQty?: number; widthMm?: number; depthMm?: number; status?: 'active' | 'blocked' }>(c);
+      const { status, ...size } = req;
       if (status) {
         if (!['active', 'blocked'].includes(status) || !['active', 'blocked'].includes(loc.status)) throw httpError(409, `เปลี่ยนสถานะ ${loc.code} ไม่ได้`);
         await updateLocation(tx, loc.id, { status });
@@ -183,14 +211,15 @@ export async function routes(app: FastifyInstance) {
         const { changes } = siteEdit(() => resizeLocation(loc, size));
         await updateLocation(tx, loc.id, changes);
       }
-      await audit(tx, 'location', loc.id, 'edit', loc, req.body);
+      await audit(tx, 'location', loc.id, 'edit', loc, req);
       return { ok: true };
     }));
 
-  app.post<{ Params: { id: string }; Body: { count: number; axis?: 'width' | 'depth' } }>('/api/locations/:id/split', (req) => db(req, async (tx) => {
-    const loc = await loadStoredLocation(tx, req.params.id);
+  app.post('/api/locations/:id/split', (c) => reply(c, async (tx) => {
+    const loc = await loadStoredLocation(tx, c.req.param('id'));
     if (!loc) throw httpError(404, 'location not found');
-    const { parent, children } = siteEdit(() => splitLocation(loc, req.body.count, req.body.axis));
+    const { count, axis } = await body<{ count: number; axis?: 'width' | 'depth' }>(c);
+    const { parent, children } = siteEdit(() => splitLocation(loc, count, axis));
     const wh = (await tx.query('SELECT warehouse_id FROM locations WHERE id = $1', [loc.id])).rows[0].warehouse_id;
     await updateLocation(tx, parent.id, parent.changes);
     const ids = [];
@@ -199,8 +228,9 @@ export async function routes(app: FastifyInstance) {
     return { codes: children.map((c) => c.code), ids };
   }));
 
-  app.post<{ Body: { a: string; b: string } }>('/api/locations/merge', (req) => db(req, async (tx) => {
-    const [a, b] = await Promise.all([loadStoredLocation(tx, req.body.a), loadStoredLocation(tx, req.body.b)]);
+  app.post('/api/locations/merge', (c) => reply(c, async (tx) => {
+    const pair = await body<{ a: string; b: string }>(c);
+    const [a, b] = await Promise.all([loadStoredLocation(tx, pair.a), loadStoredLocation(tx, pair.b)]);
     if (!a || !b) throw httpError(404, 'location not found');
     const { keep, absorbed } = siteEdit(() => mergeLocations(a, b));
     await updateLocation(tx, keep.id, keep.changes);
@@ -208,6 +238,8 @@ export async function routes(app: FastifyInstance) {
     await audit(tx, 'location', keep.id, 'merge', [a.code, b.code], keep.changes);
     return { keptId: keep.id };
   }));
+
+  return app;
 }
 
 function siteEdit<T>(edit: () => T): T {
