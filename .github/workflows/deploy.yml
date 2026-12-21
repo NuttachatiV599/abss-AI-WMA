@@ -4,8 +4,13 @@
 #   CLOUDFLARE_API_TOKEN   token with Workers Scripts: Edit + Hyperdrive: Edit
 #   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
 #   DATABASE_URL           Neon direct connection string (not the -pooler host)
-# Variable (optional, same page → Variables):
+# Variables (same page → Variables):
+#   ACCESS_TEAM_DOMAIN     Zero Trust team name, e.g. "abss" (from abss.cloudflareaccess.com)        required
+#   ACCESS_AUD             Application Audience (AUD) tag of the Access application on the Worker    required
+#   AWM_ADMIN_EMAILS       comma-separated emails that are always platform admins (and admins of DEMO)  required
+#                          (may be a secret instead, to keep the emails out of sight)
 #   SEED_DEMO              "1" (default) loads the pilot warehouse into an empty database; "0" leaves it empty
+# Without the three required variables the deploy is skipped, so the live site never runs without login.
 
 name: Test and deploy
 
@@ -56,15 +61,18 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       SEED_DEMO: ${{ vars.SEED_DEMO || '1' }}
+      ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+      ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+      AWM_ADMIN_EMAILS: ${{ secrets.AWM_ADMIN_EMAILS || vars.AWM_ADMIN_EMAILS }}
     steps:
       - name: Check secrets
         id: secrets
         working-directory: .
         run: |
           missing=""
-          for s in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID DATABASE_URL; do [ -n "${!s}" ] || missing="$missing $s"; done
+          for s in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID DATABASE_URL ACCESS_TEAM_DOMAIN ACCESS_AUD AWM_ADMIN_EMAILS; do [ -n "${!s}" ] || missing="$missing $s"; done
           if [ -n "$missing" ]; then
-            echo "::warning::Deploy skipped, missing secrets:$missing (see the setup guide)"
+            echo "::warning::Deploy skipped, missing secrets / variables:$missing (see the setup guide)"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -86,6 +94,6 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         run: |
           bash scripts/build-web.sh
-          npx wrangler deploy | tee /tmp/deploy.log
+          npx wrangler deploy --var "ACCESS_TEAM_DOMAIN:$ACCESS_TEAM_DOMAIN" --var "ACCESS_AUD:$ACCESS_AUD" | tee /tmp/deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           echo "### AWM is live: $url" >> "$GITHUB_STEP_SUMMARY"
