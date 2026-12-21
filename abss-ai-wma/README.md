@@ -1,0 +1,108 @@
+# AWM (AI WMS) · ABSS
+
+A warehouse system built around a 3D digital twin: every storage cell is drawn from real rack templates,
+X-Ray search fades everything except what you are looking for, and stock moves only through one audited path.
+
+![3D overview](docs/awm-3d-overview.png)
+
+## Run the web app
+
+```bash
+docker compose up            # PostgreSQL + app, pilot data loaded on first start
+open http://localhost:3000
+```
+
+Without Docker (Node 22.18+ and PostgreSQL 16):
+
+```bash
+npm install
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/awm
+npm run db:reset && npm run db:seed
+npm start                    # http://localhost:3000
+```
+
+What the app does today:
+
+- **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
+- **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
+- **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, change capacity on site, split an empty cell into -A / -B.
+- **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
+- **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
+
+The tenant comes from the `x-tenant-id` header (default: the pilot tenant) until login is added.
+
+## What is here
+
+| Path | What it does |
+| --- | --- |
+| `db/migrations/001_schema.sql` | Tables: tenants, warehouses, zones, location_profiles, rack_templates, layouts, racks, locations, products, product_uoms, handling_units, inventory, stock_movements, audit_log |
+| `db/migrations/002_rls.sql` | Multi-company isolation with Row-Level Security (role `awm_app`, setting `app.tenant_id`) |
+| `db/migrations/003_stock.sql` | `post_stock_movement()`: the only writer of inventory; view `v_location_occupancy` |
+| `packages/location-core` | Location codes, generating cells from templates, regeneration plans, split / merge, 3D coordinates |
+| `scripts/seed-demo.ts` | Pilot site: zone F1 (5.8 × 4.8 m, 9 cells × 100 cans) and one selective rack in zone A |
+| `db/tests/stock_and_rls.sql` | Integration checks: stock posting, unit conversion, blocked cells, tenant isolation |
+| `apps/server` | Fastify API (`src/routes.ts`) and the Three.js twin (`public/`) served from one process |
+| `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Builds the schema on first start, loads pilot data when `SEED_DEMO=1` |
+
+## Develop
+
+Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16.
+
+```bash
+npm install                      # only TypeScript for type checking
+npm test                         # 32 unit tests
+npm run typecheck
+
+export DATABASE_URL=postgresql:///awm_dev
+npm run db:reset                 # drop + rebuild schema awm
+npm run db:seed                  # pilot data
+npm run db:test                  # 21 database checks, rolled back afterwards
+```
+
+## Rules the code enforces
+
+- **Location codes** `ZONE-ROW-BAY-LEVEL` (A-01-02-01). Floor stacks use `ZONE-ROW-BAY` (F1-02-03); stack layers are stock data.
+  `-POS` is added when a cell holds several positions (selective 1 or 2 pallets, drive-in depth). A split adds `-A`, `-B`.
+  Zones are 1–2 characters without I or O. Levels count from the floor; `{LEVEL:alpha}` prints A, B, C instead.
+- **ROW is a rack row**, not an aisle. Racks in the same row continue bay numbers with `bay_start`.
+- **Sizes have three layers**: profile (reusable cell size and capacity) → template (bay widths, level heights,
+  per-cell overrides) → site edit on one location (`is_customized`). The narrower layer wins.
+- **Template edits apply at once.** `planRegeneration()` matches by code, keeps location ids, and returns a
+  conflict instead of removing a location that holds stock.
+- **Layouts are versioned**: edit a draft, publish it; one published layout per warehouse.
+- **Split / merge** only on empty, active cells. A merged-away cell is marked `merged`, so regeneration does not bring it back.
+- **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
+- **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
+- **Pallet / LPN tracking** is a per-warehouse switch (`track_handling_units`); moving a handling unit moves what is on it.
+- **Tenants** are isolated by RLS plus composite foreign keys, so even code that bypasses RLS cannot link rows across companies.
+
+## Using it from the API
+
+```ts
+import { generateLocations, planRegeneration } from '@awm/location-core';
+
+const desired = racks.flatMap((rack) => generateLocations({ template, rack, zoneCode, profiles }));
+const plan = planRegeneration(existingLiveLocations, desired);
+if (!plan.ok) throw new Conflict(plan.conflicts); // stock would lose its location: move it first
+// in one transaction: insert plan.create, update plan.update, set status = 'retired' on plan.retire, write audit_log
+```
+
+Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the start of its transaction.
+
+## API
+
+| Method | Path | Does |
+| --- | --- | --- |
+| GET | `/api/warehouses` | Warehouses of the tenant |
+| GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
+| GET | `/api/warehouses/:id/search?q=` | X-Ray search |
+| GET | `/api/locations/:id` | One cell: stock, history, profile |
+| PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
+| POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
+| POST | `/api/movements` | Receive, pick, transfer |
+| GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
+
+## Not built yet
+
+Login and roles, the drag-and-drop Layout Editor (layouts are versioned in the schema already), PO / order
+documents on top of `post_stock_movement()`, pathfinding and slotting.

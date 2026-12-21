@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · คลังสินค้า 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><span class="logo">AWM</span><span id="wh-name" class="muted">กำลังโหลด…</span></div>
+    <form id="search" class="search" autocomplete="off">
+      <input id="q" type="search" placeholder="ค้นหา SKU, ชื่อสินค้า, Lot หรือรหัส Location เช่น F1-02-03" aria-label="ค้นหา">
+      <button type="submit">X-Ray</button>
+      <button type="button" id="clear" class="ghost" hidden>ล้าง</button>
+    </form>
+    <div id="hits" class="muted"></div>
+    <ul class="legend" aria-label="สีความจุ">
+      <li><i class="sw empty"></i>ว่าง</li>
+      <li><i class="sw partial"></i>บางส่วน</li>
+      <li><i class="sw full"></i>เต็ม</li>
+      <li><i class="sw over"></i>เกิน</li>
+      <li><i class="sw found"></i>พบ</li>
+    </ul>
+  </header>
+
+  <main>
+    <section id="stage" aria-label="คลังสินค้า 3D">
+      <div class="views">
+        <button data-view="iso">มุมเฉียง</button>
+        <button data-view="top">มุมบน</button>
+        <button data-view="front">ด้านหน้า</button>
+      </div>
+      <div id="tip" class="tip" hidden></div>
+    </section>
+
+    <aside class="panel">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="detail" aria-selected="true">ช่องเก็บ</button>
+        <button role="tab" data-tab="move">รับ / เบิก</button>
+        <button role="tab" data-tab="templates">Template</button>
+      </nav>
+
+      <div class="tab" id="tab-detail">
+        <p id="detail-empty" class="muted">คลิกช่องบนโมเดล 3D หรือค้นหาเพื่อดูรายละเอียด</p>
+        <div id="detail" hidden></div>
+      </div>
+
+      <div class="tab" id="tab-move" hidden>
+        <form id="move" class="form">
+          <label>ประเภท
+            <select name="type">
+              <option value="receive">รับเข้า</option>
+              <option value="pick">เบิกออก</option>
+              <option value="transfer">โอนย้าย</option>
+            </select>
+          </label>
+          <label>สินค้า <select name="sku" required></select></label>
+          <div class="row">
+            <label>จำนวน <input name="qty" type="number" min="0.001" step="any" required></label>
+            <label>หน่วย <select name="uom"></select></label>
+          </div>
+          <label data-for="from">จาก Location <input name="fromCode" placeholder="F1-02-03"></label>
+          <label data-for="to">ไป Location <input name="toCode" placeholder="F1-02-03"></label>
+          <div class="row">
+            <label>Lot <input name="lotNo" placeholder="L2612-01"></label>
+            <label>วันหมดอายุ <input name="expiryDate" type="date"></label>
+          </div>
+          <label>เอกสารอ้างอิง <input name="refDoc" placeholder="PO-0001 / SO-0001"></label>
+          <button type="submit">บันทึก</button>
+          <p id="move-msg" class="msg" role="status"></p>
+        </form>
+      </div>
+
+      <div class="tab" id="tab-templates" hidden>
+        <div id="templates"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
