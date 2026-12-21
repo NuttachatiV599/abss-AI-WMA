@@ -29,8 +29,8 @@ jobs:
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 2s --health-retries 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: 22, cache: npm, cache-dependency-path: abss-ai-wma/package-lock.json }
       - run: npm ci
       - run: npm test
@@ -69,9 +69,9 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         if: steps.secrets.outputs.ready == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.secrets.outputs.ready == 'true'
         with: { node-version: 22, cache: npm, cache-dependency-path: abss-ai-wma/package-lock.json }
       - if: steps.secrets.outputs.ready == 'true'
