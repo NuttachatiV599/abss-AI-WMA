@@ -1,0 +1,20 @@
+// Cloudflare Worker "awm": the 3D twin as static assets + the API (worker.ts) on one URL.
+// Deployed by .github/workflows/deploy.yml. The Hyperdrive id is filled in by scripts/cloudflare-hyperdrive.ts
+// during deploy, so no account-specific value lives in the repo.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "awm",
+  "main": "apps/server/src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "dist/web" },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "__HYPERDRIVE_ID__",
+      // used by `npm run cf:dev` only
+      "localConnectionString": "postgresql://postgres:postgres@localhost:5432/awm"
+    }
+  ],
+  "observability": { "enabled": true }
+}

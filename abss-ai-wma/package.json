@@ -12,16 +12,21 @@
     "typecheck": "tsc --noEmit",
     "db:reset": "bash db/reset.sh",
     "db:seed": "node scripts/seed-demo.ts | psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\"",
-    "db:test": "psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\" -f db/tests/stock_and_rls.sql"
+    "db:test": "psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\" -f db/tests/stock_and_rls.sql",
+    "db:migrate": "bash db/migrate.sh",
+    "web:build": "bash scripts/build-web.sh",
+    "cf:dev": "bash scripts/build-web.sh && wrangler dev",
+    "cf:deploy": "bash scripts/build-web.sh && wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
-    "@fastify/static": "^8.3.0",
-    "fastify": "^5.12.10",
+    "@hono/node-server": "^2.1.13",
+    "hono": "^4.13.27",
     "pg": "^8.23.1",
     "three": "^0.170.0"
   }
