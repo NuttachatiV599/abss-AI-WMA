@@ -1,0 +1,171 @@
+// The frame around every AWM page: the side menu, who is signed in, and which warehouse is open.
+//
+// A page is an HTML file with <aside id="side" class="side">, <header class="bar"> with its <h1> and own
+// tools, and <main>. Its script starts with `await openPage('<id in NAV>')`. To add a page: add its line to NAV.
+
+import { $, api, esc, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
+import { chooseWarehouse, showSwitcher } from './warehouses.js';
+
+// `role` is the lowest role that sees the item and may open the page; the API checks again on every request.
+const NAV = [
+  { title: 'งานคลัง', items: [
+    { id: 'twin', href: '/#cell', label: 'คลัง 3D', icon: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>' },
+    { id: 'move', href: '/#move', label: 'รับ / เบิก', role: 'operator', icon: '<path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/>' },
+    { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
+  ] },
+  { title: 'ข้อมูลหลัก', items: [
+    { id: 'products', href: '/products.html', label: 'สินค้า', icon: '<path d="m3 12 9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.3"/>' },
+    { id: 'warehouses', href: '/warehouses.html', label: 'คลังสินค้า', icon: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/>' },
+    { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
+  ] },
+  { title: 'ตั้งค่า', items: [
+    { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', role: 'admin', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
+  ] },
+];
+const icon = (paths) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const MENU = '<path d="M4 6h16M4 12h16M4 18h16"/>';
+const CLOSE = '<path d="m6 6 12 12M18 6 6 18"/>';
+const LOGOUT = '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>';
+
+const RAIL_KEY = 'awm.rail';
+const RANK_KEY = 'awm.rank'; // only so the menu does not flicker between pages
+const drawer = matchMedia('(max-width: 900px)');
+
+/**
+ * Draws the frame, signs in and picks the warehouse: { me, warehouses, warehouse }, or null after showing why not.
+ * `beforeLeave` finishes the page's own saving before the menu goes elsewhere; if it throws, the page stays.
+ */
+export async function openPage(id, { beforeLeave = async () => {} } = {}) {
+  drawFrame(id, beforeLeave);
+  try {
+    const me = await signIn();
+    if (!me) return null;
+    showMe(me, beforeLeave);
+    const { role } = NAV.flatMap((g) => g.items).find((i) => i.id === id);
+    if (role && rankOf(me.company.role) < rankOf(role)) return gate('เปิดหน้านี้ไม่ได้', `ต้องเป็น${ROLE_TH[role]}ขึ้นไป`, me), null;
+    const warehouses = await api('/api/warehouses');
+    const warehouse = chooseWarehouse(warehouses, me);
+    if (warehouse) for (const a of document.querySelectorAll('#side a[href^="/"]')) a.search = `?warehouse=${warehouse.id}`;
+    if ($('#warehouse')) showSwitcher({ warehouses, current: warehouse, beforeLeave });
+    return { me, warehouses, warehouse };
+  } catch (e) {
+    return gate('เชื่อมต่อไม่ได้', e.message), null;
+  }
+}
+
+/** Covers the page, not the menu, with a reason why it cannot be used. */
+export function gate(title, text, me) {
+  const el = document.createElement('div');
+  el.className = 'gate';
+  el.innerHTML = `<div class="card" role="alert"><h2>${esc(title)}</h2><p>${esc(text)}</p>
+    ${me?.email ? `<p class="muted">เข้าสู่ระบบด้วย ${esc(me.email)}</p>` : ''}
+    <p><a href="${esc(me?.logoutUrl ?? '/cdn-cgi/access/logout')}">ออกจากระบบ / ใช้บัญชีอื่น</a></p></div>`;
+  document.querySelector('.gate')?.remove();
+  document.body.append(el);
+  document.body.classList.add('gated');
+}
+
+/** The signed-in person with a company to work in, or null after showing why not. */
+async function signIn() {
+  let me;
+  try { me = await api('/api/me'); } catch (e) {
+    setRank(-1);
+    return gate('เข้าสู่ระบบไม่สำเร็จ', e.status === 401 ? 'กรุณาเปิดผ่านลิงก์ที่มีการ login (Cloudflare Access) อีกครั้ง' : e.message), null;
+  }
+  if (me.userId && me.company) return me;
+  setRank(-1);
+  gate(...(me.userId
+    ? ['ยังไม่ได้อยู่ในบริษัทใด', 'แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้']
+    : ['ยังไม่มีสิทธิ์ใช้งาน', 'บัญชีนี้ login ได้แล้ว แต่ยังไม่ได้ถูกเพิ่มเข้าบริษัทใน AWM แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้']), me);
+  return null;
+}
+
+// ───────────────────────── roles ─────────────────────────
+const rankOf = (role) => ROLES.indexOf(role);
+function setRank(rank) {
+  ['view', 'operate', 'manage', 'admin'].forEach((can, i) => document.body.classList.toggle(`can-${can}`, rank >= i));
+  localStorage.setItem(RANK_KEY, rank);
+}
+
+/** The company and the person in the side menu, and what their role lets them see. */
+export function showMe(me, beforeLeave = async () => {}) {
+  setRank(rankOf(me.company.role));
+  localStorage.setItem(COMPANY_KEY, me.company.id);
+  const company = $('#company');
+  company.innerHTML = me.companies.length > 1
+    ? `<select aria-label="บริษัท">${me.companies.map((c) => `<option value="${c.id}" ${c.id === me.company.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
+    : `<span>${esc(me.company.name)}</span>`;
+  company.querySelector('select')?.addEventListener('change', async (e) => {
+    try { await beforeLeave(); } catch { e.target.value = me.company.id; return; }
+    localStorage.setItem(COMPANY_KEY, e.target.value);
+    location.reload();
+  });
+  const name = me.displayName || me.email;
+  $('#me').innerHTML = `
+    <span class="avatar" aria-hidden="true" title="${esc(me.email)}">${esc([...name][0].toUpperCase())}</span>
+    <span class="who"><b title="${esc(me.email)}">${esc(name)}</b><small>${ROLE_TH[me.company.role]}</small></span>
+    <a href="${esc(me.logoutUrl)}" aria-label="ออกจากระบบ" title="ออกจากระบบ">${icon(LOGOUT)}</a>`;
+}
+
+// ───────────────────────── the menu ─────────────────────────
+function drawFrame(id, beforeLeave) {
+  setRank(Number(localStorage.getItem(RANK_KEY) ?? -1));
+  const item = (i) => {
+    const [path, hash] = i.href.split('#');
+    // on its own page the item only changes the tab, so the address keeps its ?warehouse=
+    const href = path === location.pathname && hash ? `#${hash}` : i.href;
+    return `<li class="${i.role ? `need-${i.role}` : ''}"><a href="${href}" data-page="${i.id}" title="${i.label}">${icon(i.icon)}<span>${i.label}</span></a></li>`;
+  };
+  $('#side').innerHTML = `
+    <div class="side-head">
+      <a class="logo" href="/" title="AWM"><i aria-hidden="true"></i><span>AWM</span></a>
+      <button type="button" class="icon-button" id="menu-close" aria-label="ปิดเมนู">${icon(CLOSE)}</button>
+    </div>
+    <div id="company" class="company"></div>
+    <nav aria-label="เมนูหลัก">${NAV.map((g) => `
+      <section class="${g.items.every((i) => i.role) ? `need-${g.items[0].role}` : ''}"><h2>${g.title}</h2><ul>${g.items.map(item).join('')}</ul></section>`).join('')}
+    </nav>
+    <div id="me" class="me"></div>`;
+  $('.bar').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-button" id="menu" aria-controls="side" aria-label="เมนู">${icon(MENU)}</button>`);
+  document.body.insertAdjacentHTML('beforeend', '<div id="scrim"></div>');
+  markCurrent(id);
+
+  // One button: narrows the menu to icons on a desk screen, slides it in on a small one.
+  const saved = localStorage.getItem(RAIL_KEY);
+  document.body.classList.toggle('rail', saved ? saved === '1' : innerWidth < 1360);
+  const expanded = () => $('#menu').setAttribute('aria-expanded',
+    String(drawer.matches ? document.body.classList.contains('menu-open') : !document.body.classList.contains('rail')));
+  const openDrawer = (open) => {
+    document.body.classList.toggle('menu-open', open);
+    for (const el of [$('.bar'), $('main')]) el.inert = open;
+    expanded();
+    (open ? $('#menu-close') : $('#menu')).focus();
+  };
+  expanded();
+  drawer.addEventListener('change', () => { if (document.body.classList.contains('menu-open')) openDrawer(false); expanded(); });
+  $('#menu').addEventListener('click', () => {
+    if (drawer.matches) return openDrawer(true);
+    localStorage.setItem(RAIL_KEY, document.body.classList.toggle('rail') ? '1' : '0');
+    expanded();
+  });
+  $('#menu-close').addEventListener('click', () => openDrawer(false));
+  $('#scrim').addEventListener('click', () => openDrawer(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) openDrawer(false); });
+
+  $('#side').addEventListener('click', async (e) => {
+    const a = e.target.closest('a');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (document.body.classList.contains('menu-open')) openDrawer(false);
+    if (a.getAttribute('href').startsWith('#')) return;
+    e.preventDefault();
+    try { await beforeLeave(); } catch { return; } // the page says why
+    location.href = a.href;
+  });
+}
+
+/** Lights the menu item of the page (or tab) being shown. */
+export function markCurrent(id) {
+  for (const a of document.querySelectorAll('#side [data-page]')) {
+    if (a.dataset.page === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}

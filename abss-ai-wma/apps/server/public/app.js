@@ -4,11 +4,12 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, fmt, esc, api, signIn, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
-import { chooseWarehouse, openForm, pageUrl, showSwitcher } from './warehouses.js';
+import { $, fmt, esc, api } from './common.js';
+import { gate, markCurrent, openPage } from './shell.js';
+import { openForm, pageUrl } from './warehouses.js';
 
 const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f };
-const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [], me: null };
+const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [] };
 
 // ───────────────────────── three.js stage ─────────────────────────
 const stage = $('#stage');
@@ -49,7 +50,7 @@ function label(text, size = 1.2) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 128;
   const g = canvas.getContext('2d');
-  g.font = '600 72px Sarabun, sans-serif';
+  g.font = '600 72px "IBM Plex Sans Thai", sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = '#2b59c3';
   g.fillText(text, 128, 64);
@@ -151,7 +152,7 @@ function setView(kind) {
   const c = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const r = Math.max(size.x, size.z, 6);
-  const dist = r / (2 * Math.tan((camera.fov * Math.PI) / 360)) * 1.15;
+  const dist = r / (2 * Math.tan((camera.fov * Math.PI) / 360)) * 1.15 / Math.min(1, camera.aspect / 1.3); // a narrow screen steps back
   const dir = { iso: [0.55, 0.62, 0.56], top: [0, 1, 0.001], front: [0, 0.28, 1] }[kind];
   const v = new THREE.Vector3(...dir).normalize().multiplyScalar(dist);
   camera.position.copy(c).add(v);
@@ -235,7 +236,7 @@ const KIND = { receive: 'รับเข้า', pick: 'เบิก', transfer:
 async function select(id) {
   state.selected = id;
   applyHighlight();
-  showTab('detail');
+  showTab('cell');
   const d = await api(`/api/locations/${id}`);
   const used = d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
   const el = $('#detail');
@@ -254,7 +255,7 @@ async function select(id) {
     </dl>
     <h3>สินค้าในช่อง</h3>
     ${d.stock.length ? `<table><thead><tr><th>SKU</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td title="${s.name}">${s.sku}</td><td>${s.lot_no || '–'}</td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}</td></tr>`).join('')}
+      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}</td><td>${esc(s.lot_no || '–')}</td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}</td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
@@ -269,7 +270,7 @@ async function select(id) {
     </form>
     <p class="msg" id="detail-msg" role="status"></p>
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
-      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}</td><td>${h.sku}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
+      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}</td><td>${esc(h.sku)}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
     </tbody></table>` : ''}`;
 
   el.querySelector('.actions').onclick = async (ev) => {
@@ -314,6 +315,8 @@ function syncMoveFields() {
   moveForm.querySelector('[data-for="from"]').hidden = type === 'receive';
   moveForm.querySelector('[data-for="to"]').hidden = type === 'pick';
   const p = state.products.find((x) => x.sku === moveForm.sku.value);
+  moveForm.lotNo.required = type === 'receive' && Boolean(p?.lot_control);
+  moveForm.expiryDate.required = type === 'receive' && Boolean(p?.expiry_control);
   if (p) moveForm.uom.innerHTML = [p.base_uom, ...p.uoms].map((u) => `<option>${u}</option>`).join('');
 }
 moveForm.type.addEventListener('change', syncMoveFields);
@@ -360,145 +363,18 @@ moveForm.addEventListener('submit', async (e) => {
   }
 });
 
-// ───────────────────────── templates ─────────────────────────
-async function loadTemplates() {
-  const list = await api('/api/templates');
-  $('#templates').innerHTML = list.map((t) => `
-    <form class="tpl form" data-id="${t.id}">
-      <header><b>${t.code}</b><span class="muted">${t.rack_type} · ใช้อยู่ ${t.rack_count} แถว (รวมทุกคลัง) · v${t.version}</span></header>
-      <label>ความกว้างแต่ละ bay (มม.) <input name="bays" value="${t.bay_widths_mm.join(', ')}"></label>
-      <label>ความสูงแต่ละชั้น (มม.) <input name="levels" value="${t.level_heights_mm.join(', ')}"></label>
-      <div class="row">
-        <label>ความลึก (มม.) <input name="depth" type="number" value="${t.depth_mm}"></label>
-        <label>ตำแหน่งต่อช่อง <select name="positions">${[1, 2].map((n) => `<option ${n === t.positions_per_cell ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      </div>
-      <button class="need-manager" ${t.tenant_id ? '' : 'disabled'}>บันทึก และอัปเดต Rack ที่ใช้อยู่ทันที</button>
-      <p class="msg" role="status"></p>
-    </form>`).join('');
-  for (const form of document.querySelectorAll('.tpl')) {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const nums = (s) => s.split(/[\s,]+/).filter(Boolean).map(Number);
-      const msg = form.querySelector('.msg');
-      try {
-        const r = await api(`/api/templates/${form.dataset.id}`, { method: 'PUT', body: JSON.stringify({
-          bayWidthsMm: nums(form.bays.value), levelHeightsMm: nums(form.levels.value),
-          depthMm: Number(form.depth.value), positionsPerCell: Number(form.positions.value),
-        }) });
-        msg.className = 'msg ok';
-        msg.textContent = `อัปเดต ${r.racks} แถว: สร้าง ${r.created} · แก้ ${r.updated} · ปลด ${r.retired} · คงเดิม ${r.unchanged}`;
-        await reload();
-        loadTemplates();
-      } catch (err) {
-        msg.className = 'msg err';
-        msg.textContent = err.details?.length ? `${err.message}: ${err.details.map((c) => `${c.code} (${fmt(c.stockQty)})`).join(', ')}` : err.message;
-      }
-    });
-  }
-}
-
-// ───────────────────────── people (company admin) ─────────────────────────
-const roleOptions = (current) => ROLES.map((r) => `<option value="${r}" ${r === current ? 'selected' : ''}>${ROLE_TH[r]}</option>`).join('');
-const when = (t) => (t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : 'ยังไม่เคย');
-
-async function loadPeople() {
-  const msg = $('#members-msg');
-  $('#people-company').textContent = state.me.company.name;
-  $('#member-form').role.innerHTML = roleOptions('operator');
-  try {
-    const members = await api('/api/members');
-    $('#members').innerHTML = `<thead><tr><th>อีเมล</th><th>บทบาท</th><th></th></tr></thead><tbody>
-      ${members.map((m) => `<tr data-email="${esc(m.email)}" data-id="${m.user_id}">
-        <td>${esc(m.email)}${m.email === state.me.email ? ' <span class="muted">(คุณ)</span>' : ''}
-          <div class="muted small">${m.display_name ? `${esc(m.display_name)} · ` : ''}เข้าล่าสุด ${when(m.last_seen_at)}</div></td>
-        <td><select aria-label="บทบาท">${roleOptions(m.role)}</select></td>
-        <td><button type="button" title="นำออกจากบริษัท">นำออก</button></td></tr>`).join('')}</tbody>`;
-  } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
-  $('#companies').hidden = !state.me.isPlatformAdmin;
-  if (state.me.isPlatformAdmin) loadCompanies();
-}
-
-$('#members').addEventListener('change', async (e) => {
-  const tr = e.target.closest('tr');
-  await memberAction(() => api('/api/members', { method: 'PUT', body: JSON.stringify({ email: tr.dataset.email, role: e.target.value }) }),
-    `เปลี่ยน ${tr.dataset.email} เป็น ${ROLE_TH[e.target.value]} แล้ว`);
-});
-$('#members').addEventListener('click', async (e) => {
-  if (e.target.tagName !== 'BUTTON') return;
-  const tr = e.target.closest('tr');
-  if (!confirm(`นำ ${tr.dataset.email} ออกจากบริษัท?`)) return;
-  await memberAction(() => api(`/api/members/${tr.dataset.id}`, { method: 'DELETE' }), `นำ ${tr.dataset.email} ออกแล้ว`);
-});
-$('#member-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
-  const ok = await memberAction(() => api('/api/members', { method: 'PUT', body: JSON.stringify(f) }), `บันทึก ${f.email} เป็น ${ROLE_TH[f.role]} แล้ว`);
-  if (ok) e.target.reset();
-});
-async function memberAction(call, done) {
-  const msg = $('#members-msg');
-  try {
-    await call();
-    await loadPeople();
-    msg.className = 'msg ok'; msg.textContent = done;
-    return true;
-  } catch (err) {
-    msg.className = 'msg err'; msg.textContent = err.message;
-    await loadPeople();
-    return false;
-  }
-}
-
-async function loadCompanies() {
-  const list = await api('/api/companies');
-  $('#company-list').innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th class="num">ผู้ใช้</th></tr></thead><tbody>
-    ${list.map((t) => `<tr><td>${esc(t.code)}</td><td>${esc(t.name)}</td><td class="num">${t.members}</td></tr>`).join('')}</tbody>`;
-}
-$('#company-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const msg = $('#company-msg');
-  const f = Object.fromEntries(new FormData(e.target));
-  try {
-    await api('/api/companies', { method: 'POST', body: JSON.stringify(f) });
-    msg.className = 'msg ok'; msg.textContent = `สร้าง ${f.code.toUpperCase()} แล้ว: สลับบริษัทได้ที่มุมขวาบน`;
-    e.target.reset();
-    await loadCompanies();
-    await showMe(await api('/api/me'));
-  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
-});
-
-// ───────────────────────── who is signed in ─────────────────────────
-async function showMe(me) {
-  state.me = me;
-  const role = me.company.role;
-  const rank = ROLES.indexOf(role);
-  document.body.classList.toggle('can-operate', rank >= 1);
-  document.body.classList.toggle('can-manage', rank >= 2);
-  document.body.classList.toggle('can-admin', rank >= 3);
-  localStorage.setItem(COMPANY_KEY, me.company.id);
-  const el = $('#me');
-  el.hidden = false;
-  el.innerHTML = `
-    ${me.companies.length > 1
-      ? `<select id="company" aria-label="บริษัท">${me.companies.map((c) => `<option value="${c.id}" ${c.id === me.company.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
-      : `<span>${esc(me.company.name)}</span>`}
-    <span class="role">${ROLE_TH[role]}</span>
-    <span class="muted" title="${esc(me.displayName)}">${esc(me.email)}</span>
-    <a href="${esc(me.logoutUrl)}">ออกจากระบบ</a>`;
-  el.querySelector('#company')?.addEventListener('change', (e) => {
-    localStorage.setItem(COMPANY_KEY, e.target.value);
-    location.reload();
-  });
-}
-
 // ───────────────────────── tabs + boot ─────────────────────────
+// Each tab has its own address (#cell, #move), so the side menu can open either one.
 function showTab(name) {
+  if (name !== 'move' || !document.body.classList.contains('can-operate')) name = 'cell';
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== `tab-${name}`;
-  if (name === 'templates') loadTemplates();
-  if (name === 'people') loadPeople();
+  if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
+  markCurrent(name === 'move' ? 'move' : 'twin');
 }
+const tabInUrl = () => location.hash.slice(1);
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+window.addEventListener('hashchange', () => showTab(tabInUrl()));
 for (const b of document.querySelectorAll('.views button')) b.addEventListener('click', () => setView(b.dataset.view));
 
 async function reload() {
@@ -516,26 +392,23 @@ function showEmpty(title, text, action) {
 }
 
 async function boot() {
-  const me = await signIn();
-  if (!me) return;
-  await showMe(me);
-  const [warehouses, products] = await Promise.all([api('/api/warehouses'), api('/api/products')]);
-  state.warehouse = chooseWarehouse(warehouses, me);
-  state.products = products;
-  showSwitcher({ warehouses, current: state.warehouse, me });
+  const page = await openPage('twin');
+  if (!page) return;
+  showTab(tabInUrl());
+  state.warehouse = page.warehouse;
+  state.products = await api('/api/products');
   resize();
   if (!state.warehouse) {
     showEmpty('บริษัทนี้ยังไม่มีคลังสินค้า', 'เริ่มจากสร้างคลังแรก ใส่ชื่อและขนาดพื้นที่ แล้ววางผังต่อได้เลย', '<button type="button">+ เพิ่มคลัง</button>');
     $('#empty button').addEventListener('click', () => openForm());
     return;
   }
-  $('#edit-layout').hidden = false;
-  $('#edit-layout').href = pageUrl('/layout.html', state.warehouse);
-  moveForm.sku.innerHTML = products.map((p) => `<option value="${p.sku}">${p.sku} · ${p.name}</option>`).join('');
+  moveForm.sku.innerHTML = state.products.map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(p.name)}</option>`).join('');
+  $('#no-products').hidden = state.products.length > 0;
   syncMoveFields();
   await reload();
   setView('iso');
   const q = new URLSearchParams(location.search).get('q');
   if (q) { $('#q').value = q; $('#search').requestSubmit(); }
 }
-boot().catch((e) => { $('#warehouse').textContent = `เชื่อมต่อไม่ได้: ${e.message}`; });
+boot().catch((e) => gate('เชื่อมต่อไม่ได้', e.message));

@@ -10,6 +10,7 @@ import {
 import { loadEditor, saveDraft, discardDraft, publishDraft, addZone } from './layouts.ts';
 import { createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
+import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -46,6 +47,8 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
   [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
+  [/products_tenant_id_sku_key/, 'มี SKU นี้อยู่แล้ว'],
+  [/product_uoms_barcode_key/, 'บาร์โค้ดนี้ใช้อยู่แล้วกับสินค้าอื่น'],
   [/zones_warehouse_id_code_key/, 'มีรหัสโซนนี้อยู่แล้ว'],
   [/(rack_templates|location_profiles)_tenant_id_code_key/, 'มีรหัสแบบช่องนี้อยู่แล้ว'],
   [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
@@ -168,10 +171,13 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     return { ...loc, stock, history };
   }));
 
-  app.get('/api/products', (c) => reply(c, 'viewer', async (tx) =>
-    (await tx.query(
-      `SELECT p.id, p.sku, p.name, p.base_uom, coalesce(json_agg(u.uom) FILTER (WHERE u.uom IS NOT NULL), '[]') AS uoms
-         FROM products p LEFT JOIN product_uoms u ON u.product_id = p.id GROUP BY p.id ORDER BY p.sku`)).rows));
+  // ───────────── the product register (everyone looks, manager edits) ─────────────
+  app.get('/api/products', (c) => reply(c, 'viewer', listProducts));
+  app.post('/api/products', (c) => reply(c, 'manager', async (tx, me) => createProduct(tx, await body(c), me.email)));
+  app.put('/api/products/:id', (c) => reply(c, 'manager', async (tx, me) => updateProduct(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/products/:id', (c) => reply(c, 'manager', (tx, me) => deleteProduct(tx, uuidParam(c, 'id'), me.email)));
+  // Called twice by the page: first to preview the file, then with save = true.
+  app.post('/api/products/import', (c) => reply(c, 'manager', async (tx, me) => importProducts(tx, await body(c), me.email)));
 
   // Receive, pick, transfer: everything goes through post_stock_movement().
   app.post('/api/movements', (c) => reply(c, 'operator', async (tx, me) => {
@@ -179,8 +185,10 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
-    const product = (await tx.query('SELECT id FROM products WHERE sku = $1', [b.sku])).rows[0];
+    const product = (await tx.query('SELECT id, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
+    if (b.type === 'receive' && product.lot_control && !b.lotNo?.trim()) throw httpError(400, `${b.sku} คุม Lot: ใส่ Lot ก่อนรับเข้า`);
+    if (b.type === 'receive' && product.expiry_control && !b.expiryDate) throw httpError(400, `${b.sku} คุมวันหมดอายุ: ใส่วันหมดอายุก่อนรับเข้า`);
     // KEY SHARE: the cell cannot be retired by a layout publish or template edit until this movement commits.
     const locId = async (code?: string) => {
       if (!code) return null;

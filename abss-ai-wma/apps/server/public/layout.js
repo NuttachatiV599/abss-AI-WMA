@@ -5,8 +5,9 @@
 // document is saved to the warehouse's draft. The server checks it on every save; nothing touches the live
 // cells until "เผยแพร่ผัง".
 
-import { $, api, esc, fmt, gate, signIn, ROLES } from './common.js';
-import { chooseWarehouse, openForm, pageUrl, showSwitcher } from './warehouses.js';
+import { $, api, esc, fmt } from './common.js';
+import { gate, openPage } from './shell.js';
+import { openForm, pageUrl } from './warehouses.js';
 
 const SAVE_DELAY = 600;
 const RETRY_DELAY = 5000;
@@ -790,16 +791,11 @@ async function load() {
 }
 
 async function boot() {
-  const me = await signIn();
-  if (!me) return;
-  if (ROLES.indexOf(me.company.role) < ROLES.indexOf('manager')) return gate('วางผังไม่ได้', 'ต้องเป็นหัวหน้าคลังขึ้นไป', me);
-  const warehouses = await api('/api/warehouses');
-  const warehouse = chooseWarehouse(warehouses, me);
   // Leaving saves first. A stale draft cannot be saved any more: beforeunload asks instead.
-  showSwitcher({ warehouses, current: warehouse, me, beforeLeave: async () => { if (!saver.stale) await saver.flush(); } });
-  if (!warehouse) return openForm();
-  state.warehouse = warehouse;
-  for (const a of document.querySelectorAll('[data-home]')) a.href = pageUrl('/', warehouse);
+  const page = await openPage('layout', { beforeLeave: async () => { if (!saver.stale) await saver.flush(); } });
+  if (!page) return;
+  if (!page.warehouse) return openForm();
+  state.warehouse = page.warehouse;
   await load();
   fit();
   new ResizeObserver(() => setView(state.view.x, state.view.y, state.view.w)).observe(svg);

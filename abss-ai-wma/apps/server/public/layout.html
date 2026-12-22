@@ -9,19 +9,19 @@
   <link rel="stylesheet" href="/layout.css">
 </head>
 <body>
+  <aside id="side" class="side"></aside>
+
   <header class="bar">
-    <div class="brand"><a href="/" class="logo" data-home>AWM</a><div id="warehouse" class="warehouse muted">กำลังโหลด…</div></div>
+    <h1>วางผัง 2D</h1>
+    <div id="warehouse" class="warehouse"></div>
     <span id="status" class="chip" role="status"></span>
     <div class="tools">
       <button id="undo" class="ghost" title="Ctrl+Z" disabled>เลิกทำ</button>
       <button id="redo" class="ghost" title="Ctrl+Shift+Z" disabled>ทำซ้ำ</button>
       <button id="discard" class="ghost" disabled>ทิ้งร่าง</button>
       <button id="publish" disabled>เผยแพร่ผัง</button>
-      <a href="/" class="button ghost" data-home>กลับไปหน้า 3D</a>
     </div>
   </header>
-
-  <div id="gate" class="gate" hidden><div class="card"></div></div>
 
   <main class="editor">
     <aside class="palette">

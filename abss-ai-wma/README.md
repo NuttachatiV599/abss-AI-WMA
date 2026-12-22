@@ -45,6 +45,9 @@ Try the Worker locally against your own Postgres: `npm run cf:dev` (uses `localC
 
 What the app does today:
 
+- **One frame on every page** (`public/shell.js`): menu on the left, narrowed to icons with ☰, or sliding in on a phone.
+  It shows only what the role may open. A new page = an HTML file, `await openPage('<id>')`, and one line in `NAV`.
+
 - **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
 - **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, change capacity on site, split an empty cell into -A / -B.
@@ -55,15 +58,21 @@ What the app does today:
   draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
-- **Warehouses** (หัวหน้าคลัง and up): **+ เพิ่มคลัง** in the top bar asks for a code, a name and the floor size in metres, then
-  opens the empty warehouse in the Layout Editor. Switch between warehouses at the top left; `?warehouse=` in the URL is the
+- **Warehouses** (`/warehouses.html`): **+ เพิ่มคลัง** (หัวหน้าคลัง and up) asks for a code, a name and the floor size in metres, then
+  opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
+
+- **Products** (`/products.html`; everyone looks, หัวหน้าคลัง and up edit): SKU, name, size, weight, base unit, pack units and barcodes, with
+  stock across all warehouses. **นำเข้าจาก Excel** reads .xlsx or .csv in the browser, finds columns by their Thai or English
+  heading (sizes in มม., ซม. or ม.), and shows what each row will do before saving. A known SKU is updated and its empty cells keep
+  the old value; up to 5,000 rows at a time. Thai unit names become codes (ลัง → CASE). A product with stock history cannot be deleted
+  or change its base unit. "คุม Lot" and "คุมวันหมดอายุ" make the Lot and the expiry date required when receiving.
 
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
-  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้** tab: add people by email, change roles).
-  Someone who belongs to several companies switches at the top right. Platform admins (`AWM_ADMIN_EMAILS`)
+  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้และสิทธิ์** page: add people by email, change roles).
+  Someone who belongs to several companies switches at the top of the menu. Platform admins (`AWM_ADMIN_EMAILS`)
   can also create companies with their first admin. An email that passes Access but was never added sees
   "ยังไม่มีสิทธิ์ใช้งาน", and nothing else.
 
@@ -91,6 +100,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/005_users_roles.sql`, `db/bootstrap-admins.sql` | People, company memberships and roles; login and admin functions; platform admins from `AWM_ADMIN_EMAILS` |
 | `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
 | `db/migrations/006_layout_editor.sql`, `apps/server/src/layouts.ts`, `public/layout.*` | 2D Layout Editor: floor markings, one draft per warehouse, check and publish |
+| `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js`, `public/spreadsheet.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
@@ -151,6 +161,9 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET | `/api/locations/:id` | One cell: stock, history, profile |
 | PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
+| GET · POST | `/api/products` | The product register with stock on hand; add one |
+| PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
+| POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |
 | POST | `/api/movements` | Receive, pick, transfer |
 | POST · DELETE | `/api/templates` · `/api/templates/:id` | Make a template with its own size and capacity; delete one no layout has used |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |

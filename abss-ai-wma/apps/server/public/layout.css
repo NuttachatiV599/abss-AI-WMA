@@ -1,5 +1,4 @@
 /* The 2D Layout Editor. Colours come from style.css. */
-.logo { text-decoration: none; }
 .tools { display: flex; gap: 6px; margin-left: auto; }
 main.editor { grid-template-columns: 230px 1fr 330px; }
 .palette { background: var(--panel); border-right: 1px solid var(--line); padding: 4px 14px 14px; overflow: auto; }
@@ -68,8 +67,9 @@ dialog.wide { width: min(620px, 94vw); }
 .preview p { grid-column: 1 / -1; margin: 0; }
 
 @media (max-width: 900px) {
-  body { height: auto; min-height: 100vh; }
-  main.editor { grid-template-columns: 1fr; }
-  #board { height: 60vh; order: -1; }
-  .palette { border-right: 0; }
+  main.editor { grid-template-columns: 1fr; overflow: auto; }
+  #board { height: 55vh; order: -1; }
+  .palette, .editor .panel { border: 0; overflow: visible; }
+  .tools { margin-left: 0; width: 100%; }
+  .tools button { flex: 1; padding-inline: 6px; }
 }
