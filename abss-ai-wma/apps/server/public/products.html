@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · สินค้า</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/products.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>สินค้า</h1>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <div class="find">
+        <input id="filter" type="search" placeholder="ค้นหา SKU, ชื่อ, หมวด หรือบาร์โค้ด" aria-label="ค้นหาสินค้า" hidden>
+        <span id="count" class="muted" role="status"></span>
+      </div>
+      <div class="page-actions need-manager">
+        <button type="button" id="import" class="ghost">นำเข้าจาก Excel</button>
+        <button type="button" id="add">+ เพิ่มสินค้า</button>
+      </div>
+    </div>
+    <p id="msg" class="msg" role="status"></p>
+    <div class="table-wrap"><table id="list"></table></div>
+    <section id="none" class="none" hidden>
+      <h2>ยังไม่มีสินค้า</h2>
+      <p class="need-manager">เพิ่มทีละรายการ หรือนำเข้าทั้งหมดจากไฟล์ Excel แล้วจึงรับของเข้าคลังได้</p>
+    </section>
+  </main>
+
+  <datalist id="units">
+    <option value="PCS">ชิ้น</option><option value="CAN">ปี๊บ / กระป๋อง</option><option value="BOTTLE">ขวด</option><option value="BAG">ถุง</option>
+    <option value="SACK">กระสอบ</option><option value="BOX">กล่อง</option><option value="PACK">แพ็ก</option><option value="DOZEN">โหล</option>
+    <option value="CASE">ลัง</option><option value="PALLET">พาเลท</option><option value="ROLL">ม้วน</option><option value="DRUM">ถัง</option>
+    <option value="KG">กิโลกรัม</option><option value="L">ลิตร</option>
+  </datalist>
+
+  <script type="module" src="/products.js"></script>
+</body>
+</html>

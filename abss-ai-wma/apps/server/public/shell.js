@@ -14,6 +14,7 @@ const NAV = [
     { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
+    { id: 'products', href: '/products.html', label: 'สินค้า', icon: '<path d="m3 12 9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.3"/>' },
     { id: 'warehouses', href: '/warehouses.html', label: 'คลังสินค้า', icon: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/>' },
     { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
   ] },

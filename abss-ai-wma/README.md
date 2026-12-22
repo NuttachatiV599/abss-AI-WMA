@@ -62,6 +62,12 @@ What the app does today:
   opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
 
+- **Products** (`/products.html`; everyone looks, หัวหน้าคลัง and up edit): SKU, name, size, weight, base unit, pack units and barcodes, with
+  stock across all warehouses. **นำเข้าจาก Excel** reads .xlsx or .csv in the browser, finds columns by their Thai or English
+  heading (sizes in มม., ซม. or ม.), and shows what each row will do before saving. A known SKU is updated and its empty cells keep
+  the old value; up to 5,000 rows at a time. Thai unit names become codes (ลัง → CASE). A product with stock history cannot be deleted
+  or change its base unit. "คุม Lot" and "คุมวันหมดอายุ" make the Lot and the expiry date required when receiving.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -94,6 +100,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/005_users_roles.sql`, `db/bootstrap-admins.sql` | People, company memberships and roles; login and admin functions; platform admins from `AWM_ADMIN_EMAILS` |
 | `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
 | `db/migrations/006_layout_editor.sql`, `apps/server/src/layouts.ts`, `public/layout.*` | 2D Layout Editor: floor markings, one draft per warehouse, check and publish |
+| `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js`, `public/spreadsheet.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
@@ -154,6 +161,9 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET | `/api/locations/:id` | One cell: stock, history, profile |
 | PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
+| GET · POST | `/api/products` | The product register with stock on hand; add one |
+| PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
+| POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |
 | POST | `/api/movements` | Receive, pick, transfer |
 | POST · DELETE | `/api/templates` · `/api/templates/:id` | Make a template with its own size and capacity; delete one no layout has used |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
