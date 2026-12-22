@@ -52,7 +52,7 @@ What the app does today:
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
-  draw aisles. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
+  draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
@@ -147,6 +147,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
 | POST | `/api/movements` | Receive, pick, transfer |
+| POST · DELETE | `/api/templates` · `/api/templates/:id` | Make a template with its own size and capacity; delete one no layout has used |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
 | GET | `/api/warehouses/:id/layout` | The draft (or the published layout to start from), zones, templates |
 | PUT · DELETE | `/api/warehouses/:id/layout/draft` | Save the whole draft and get it checked; throw it away |
@@ -155,5 +156,5 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-Creating warehouses, templates and cell profiles on screen, PO / order
+Creating warehouses on screen, PO / order
 documents on top of `post_stock_movement()`, pathfinding and slotting.
