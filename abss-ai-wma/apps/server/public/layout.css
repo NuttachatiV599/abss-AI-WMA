@@ -1,0 +1,66 @@
+/* The 2D Layout Editor. Colours come from style.css. */
+.logo { text-decoration: none; }
+.tools { display: flex; gap: 6px; margin-left: auto; }
+main.editor { grid-template-columns: 230px 1fr 330px; }
+.palette { background: var(--panel); border-right: 1px solid var(--line); padding: 4px 14px 14px; overflow: auto; }
+.modes { display: grid; gap: 6px; }
+.modes button { text-align: left; }
+.modes button[aria-pressed="true"], .card-rack[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.swatch { display: inline-block; width: 16px; height: 12px; margin-right: 8px; vertical-align: -1px; border-radius: 2px; }
+.swatch.zone { border: 2px solid #d0342c; } .swatch.aisle { background: #f7e7b4; border: 1px solid #d9bf6a; }
+.field { display: grid; gap: 4px; color: var(--muted); font-size: 13px; margin-top: 12px; }
+.small-btn { margin-top: 6px; padding: 3px 10px; font-size: 13px; }
+.card-rack { display: block; width: 100%; text-align: left; background: #fff; color: var(--ink); border-color: var(--line); margin-bottom: 8px; touch-action: none; white-space: normal; }
+.card-rack b { font-family: ui-monospace, Menlo, monospace; display: block; }
+.card-rack svg { display: block; width: 100%; height: 22px; margin-top: 6px; }
+
+#board { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #dfe3ea; }
+#plan { width: 100%; height: 100%; display: block; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+#plan.drawing { cursor: crosshair; }
+.snap { display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0 4px 0 10px; }
+.snap select { border: 0; width: auto; padding: 4px; }
+#cursor { left: 12px; bottom: 12px; font-variant-numeric: tabular-nums; }
+
+/* the plan */
+.floor { fill: #fff; stroke: #6b7385; }
+.grid-line { stroke: #eceff4; } .grid-line.major { stroke: #d6dbe3; }
+.axis { fill: #6b7385; }
+.item { cursor: move; }
+.aisle-shape { fill: #f7e7b4; stroke: #d9bf6a; }
+.zone-shape { fill: rgba(208, 52, 44, .035); stroke: #d0342c; }
+.zone-label { fill: #b22a23; font-weight: 600; } .aisle-label { fill: #7d6516; }
+.rack-shape { fill: #dbe5fa; stroke: #2b59c3; }
+.rack-bay { stroke: #2b59c3; opacity: .45; }
+.rack-first { fill: #2b59c3; }
+.rack-label { fill: #17336f; font-weight: 700; }
+.warning .rack-shape { fill: #fbeccb; stroke: #b7791f; }
+.error .rack-shape, .error .zone-shape, .error .aisle-shape { fill: #f8d7d3; stroke: #c2372f; }
+.selected .rack-shape, .selected .zone-shape, .selected .aisle-shape { stroke: #1d2433; }
+.handle { fill: #fff; stroke: #1d2433; }
+.ghost-shape { opacity: .6; pointer-events: none; }
+#plan text { pointer-events: none; font-family: inherit; }
+#plan rect, #plan line { vector-effect: non-scaling-stroke; }
+
+/* right panel */
+.rotate { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.rotate button { background: #fff; color: var(--ink); border-color: var(--line); padding: 5px 0; }
+.rotate button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues button { width: 100%; text-align: left; white-space: normal; background: #fff; color: var(--ink); border: 0; border-left: 3px solid #b7791f; border-radius: 0; margin-bottom: 6px; padding: 4px 10px; }
+.issues .error button { border-left-color: var(--danger); }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; color: var(--muted); margin: 0; }
+.keys dd { margin: 0; }
+kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; background: #fafbfc; }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; width: min(480px, 92vw); color: var(--ink); }
+dialog::backdrop { background: rgba(29, 36, 51, .4); }
+dialog h2 { margin: 0 0 10px; font-size: 18px; }
+dialog ul { padding-left: 20px; margin: 8px 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+@media (max-width: 900px) {
+  body { height: auto; min-height: 100vh; }
+  main.editor { grid-template-columns: 1fr; }
+  #board { height: 60vh; order: -1; }
+  .palette { border-right: 0; }
+}

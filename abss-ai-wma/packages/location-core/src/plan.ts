@@ -56,10 +56,14 @@ export function planRegeneration(existing: readonly StoredLocation[], desired: r
   }
 
   for (const loc of existing) {
-    // A split child lives as long as its parent's code is still wanted.
-    const ownCode = loc.subCode === null ? loc.code : loc.code.slice(0, -2);
-    if (wanted.has(ownCode)) {
-      if (loc.subCode !== null) plan.unchanged++;
+    // A split child lives as long as its parent's code is still wanted, and goes where the parent goes.
+    const spec = wanted.get(codeWithoutSub(loc));
+    if (spec) {
+      if (loc.subCode === null) continue;
+      const parent = have.get(spec.code);
+      const changes = parent ? followParent(loc, parent, spec) : {};
+      if (Object.keys(changes).length === 0) plan.unchanged++;
+      else plan.update.push({ id: loc.id, code: loc.code, changes });
       continue;
     }
     if (loc.stockQty > 0) {
@@ -71,6 +75,20 @@ export function planRegeneration(existing: readonly StoredLocation[], desired: r
 
   plan.ok = plan.conflicts.length === 0;
   return plan;
+}
+
+/** F1-02-03-A → F1-02-03: the code the generator knows a cell by. */
+export function codeWithoutSub(loc: Pick<StoredLocation, 'code' | 'subCode'>): string {
+  return loc.subCode === null ? loc.code : loc.code.slice(0, -2);
+}
+
+function followParent(child: StoredLocation, parent: StoredLocation, spec: LocationSpec): LocationUpdate['changes'] {
+  const changes: LocationUpdate['changes'] = {};
+  if (child.rackId !== spec.rackId) changes.rackId = spec.rackId;
+  for (const f of ['localXMm', 'localYMm', 'localZMm'] as const) {
+    if (spec[f] !== parent[f]) changes[f] = child[f] + spec[f] - parent[f];
+  }
+  return changes;
 }
 
 /** Codes that collide across racks: two racks claiming the same row and bays. Run before publishing a layout. */

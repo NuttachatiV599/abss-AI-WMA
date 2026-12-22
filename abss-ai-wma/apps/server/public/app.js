@@ -4,26 +4,10 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { $, fmt, esc, api, gate, signIn, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
 
 const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f };
-const $ = (sel) => document.querySelector(sel);
-const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
-
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
 const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [], me: null };
-
-// ───────────────────────── api ─────────────────────────
-// x-tenant-id = the company picked in the header; the server only accepts one of the person's own companies.
-const COMPANY_KEY = 'awm.company';
-async function api(path, options = {}) {
-  const company = localStorage.getItem(COMPANY_KEY);
-  const headers = { 'content-type': 'application/json', ...(company ? { 'x-tenant-id': company } : {}) };
-  const res = await fetch(path, { headers, ...options });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? res.statusText), { details: body.details, status: res.status });
-  return body;
-}
 
 // ───────────────────────── three.js stage ─────────────────────────
 const stage = $('#stage');
@@ -90,6 +74,8 @@ function buildScene(data) {
   gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
   world.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0xd6dbe3 })));
 
+  for (const area of data.areas) drawArea(area);
+
   for (const loc of data.locations) {
     const w = loc.width_mm / 1000, d = loc.depth_mm / 1000, h = loc.height_mm / 1000;
     const cell = new THREE.Group();
@@ -127,10 +113,30 @@ function buildScene(data) {
     const loc = firstOfRack.get(rack.id);
     if (!loc) continue;
     const s = label(`${rack.zone_code}-${String(rack.row_no).padStart(2, '0')}`, 1.4);
-    s.position.set(loc.center.x - loc.width_mm / 2000 - 1.4, 0.7, loc.center.z);
+    // before the first bay, along the rack's own direction
+    const a = (loc.rotation_deg * Math.PI) / 180, off = loc.width_mm / 2000 + 1.4;
+    s.position.set(loc.center.x - Math.cos(a) * off, 0.7, loc.center.z + Math.sin(a) * off);
     world.add(s);
   }
   applyHighlight();
+}
+
+// Floor markings from the published layout: zone tape as a red outline, aisles as a pale strip.
+const TAPE_M = 0.08;
+function drawArea(area) {
+  const w = area.width_mm / 1000, l = area.length_mm / 1000;
+  const cx = area.pos_x_mm / 1000 + w / 2, cz = -(area.pos_y_mm / 1000 + l / 2);
+  const strip = (sw, sl, x, z, color, y) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(sw, sl), new THREE.MeshBasicMaterial({ color }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, y, z);
+    world.add(m);
+  };
+  if (area.kind === 'aisle') return strip(w, l, cx, cz, 0xf7e7b4, 0.004);
+  for (const side of [-1, 1]) {
+    strip(w, TAPE_M, cx, cz + side * (l - TAPE_M) / 2, 0xd0342c, 0.008);
+    strip(TAPE_M, l, cx + side * (w - TAPE_M) / 2, cz, 0xd0342c, 0.008);
+  }
 }
 
 // Frame the racks, not the empty floor around them.
@@ -389,8 +395,6 @@ async function loadTemplates() {
 }
 
 // ───────────────────────── people (company admin) ─────────────────────────
-const ROLES = ['viewer', 'operator', 'manager', 'admin'];
-const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 const roleOptions = (current) => ROLES.map((r) => `<option value="${r}" ${r === current ? 'selected' : ''}>${ROLE_TH[r]}</option>`).join('');
 const when = (t) => (t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : 'ยังไม่เคย');
 
@@ -461,14 +465,6 @@ $('#company-form').addEventListener('submit', async (e) => {
 });
 
 // ───────────────────────── who is signed in ─────────────────────────
-function gate(title, text, me) {
-  const g = $('#gate');
-  g.hidden = false;
-  g.querySelector('.card').innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>
-    ${me?.email ? `<p class="muted">เข้าสู่ระบบด้วย ${esc(me.email)}</p>` : ''}
-    <p><a href="${esc(me?.logoutUrl ?? '/cdn-cgi/access/logout')}">ออกจากระบบ / ใช้บัญชีอื่น</a></p>`;
-}
-
 async function showMe(me) {
   state.me = me;
   const role = me.company.role;
@@ -508,17 +504,15 @@ async function reload() {
 }
 
 async function boot() {
-  let me;
-  try { me = await api('/api/me'); } catch (e) {
-    return gate('เข้าสู่ระบบไม่สำเร็จ', e.status === 401 ? 'กรุณาเปิดผ่านลิงก์ที่มีการ login (Cloudflare Access) อีกครั้ง' : e.message);
-  }
-  if (!me.userId) return gate('ยังไม่มีสิทธิ์ใช้งาน', 'บัญชีนี้ login ได้แล้ว แต่ยังไม่ได้ถูกเพิ่มเข้าบริษัทใน AWM แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้', me);
-  if (!me.company) return gate('ยังไม่ได้อยู่ในบริษัทใด', 'แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้', me);
+  const me = await signIn();
+  if (!me) return;
   await showMe(me);
   const [warehouses, products] = await Promise.all([api('/api/warehouses'), api('/api/products')]);
   if (!warehouses.length) { $('#wh-name').textContent = 'บริษัทนี้ยังไม่มีคลังสินค้า'; return; }
   state.warehouse = warehouses[0];
   state.products = products;
+  $('#edit-layout').hidden = false;
+  $('#edit-layout').href = `/layout.html?warehouse=${state.warehouse.id}`;
   $('#wh-name').textContent = `${state.warehouse.code} · ${state.warehouse.name}`;
   moveForm.sku.innerHTML = products.map((p) => `<option value="${p.sku}">${p.sku} · ${p.name}</option>`).join('');
   syncMoveFields();

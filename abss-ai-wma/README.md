@@ -51,10 +51,14 @@ What the app does today:
 - **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
+- **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
+  draw aisles. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
+  refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
-  (+ edit cells and templates) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้** tab: add people by email, change roles).
+  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้** tab: add people by email, change roles).
   Someone who belongs to several companies switches at the top right. Platform admins (`AWM_ADMIN_EMAILS`)
   can also create companies with their first admin. An email that passes Access but was never added sees
   "ยังไม่มีสิทธิ์ใช้งาน", and nothing else.
@@ -82,6 +86,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrate.sh`, `db/migrations/004_app_role_membership.sql` | Apply new migrations once each; let a non-superuser owner (Neon) switch to `awm_app` |
 | `db/migrations/005_users_roles.sql`, `db/bootstrap-admins.sql` | People, company memberships and roles; login and admin functions; platform admins from `AWM_ADMIN_EMAILS` |
 | `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
+| `db/migrations/006_layout_editor.sql`, `apps/server/src/layouts.ts`, `public/layout.*` | 2D Layout Editor: floor markings, one draft per warehouse, check and publish |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
@@ -91,13 +96,13 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 35 unit tests
+npm test                         # 43 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
 npm run db:reset                 # drop + rebuild schema awm
 npm run db:seed                  # pilot data
-npm run db:test                  # 43 database checks, rolled back afterwards
+npm run db:test                  # database checks + Layout Editor API, rolled back afterwards
 ```
 
 ## Rules the code enforces
@@ -110,7 +115,8 @@ npm run db:test                  # 43 database checks, rolled back afterwards
   per-cell overrides) → site edit on one location (`is_customized`). The narrower layer wins.
 - **Template edits apply at once.** `planRegeneration()` matches by code, keeps location ids, and returns a
   conflict instead of removing a location that holds stock.
-- **Layouts are versioned**: edit a draft, publish it; one published layout per warehouse.
+- **Layouts are versioned**: edit a draft, publish it; one draft and one published layout per warehouse. A save carries the
+  revision it started from, so two people cannot overwrite each other. Cells are matched by code, so a moved rack keeps its stock.
 - **Split / merge** only on empty, active cells. A merged-away cell is marked `merged`, so regeneration does not bring it back.
 - **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
 - **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
@@ -142,8 +148,12 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
 | POST | `/api/movements` | Receive, pick, transfer |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
+| GET | `/api/warehouses/:id/layout` | The draft (or the published layout to start from), zones, templates |
+| PUT · DELETE | `/api/warehouses/:id/layout/draft` | Save the whole draft and get it checked; throw it away |
+| POST | `/api/warehouses/:id/layout/publish` | Publish the reviewed revision, regenerating cells in one transaction |
+| POST | `/api/warehouses/:id/zones` | Add a zone |
 
 ## Not built yet
 
-Login and roles, the drag-and-drop Layout Editor (layouts are versioned in the schema already), PO / order
+Creating warehouses, templates and cell profiles on screen, PO / order
 documents on top of `post_stock_movement()`, pathfinding and slotting.

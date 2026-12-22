@@ -7,8 +7,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr; background: var(--bg); }
-button { font: inherit; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
-button.ghost, .views button, .tabs button { background: #fff; color: var(--ink); border-color: var(--line); }
+button, a.button { font: inherit; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+button.ghost, a.button.ghost, .views button, .tabs button { background: #fff; color: var(--ink); border-color: var(--line); }
+a.button { text-decoration: none; display: inline-block; }
 button:disabled { opacity: .5; cursor: default; }
 input, select { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; background: #fff; }
 .muted { color: var(--muted); }
