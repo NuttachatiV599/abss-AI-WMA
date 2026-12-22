@@ -5,8 +5,10 @@ import {
 } from '../../../packages/location-core/src/index.ts';
 import { withLogin, atLeast, ROLES, type Connect, type Tx, type Role, type Login } from './db.ts';
 import {
-  loadProfiles, toTemplate, toRack, loadStoredLocations, loadStoredLocation, insertLocation, updateLocation, audit,
+  loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
+import { loadEditor, saveDraft, discardDraft, publishDraft, addZone } from './layouts.ts';
+import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,6 +21,12 @@ function wantedCompany(c: Context): string | undefined {
   return id;
 }
 
+function uuidParam(c: Context, name: string): string {
+  const id = c.req.param(name) ?? '';
+  if (!UUID_RE.test(id)) throw httpError(400, `bad ${name}`);
+  return id;
+}
+
 /** What a role may do. Everything else in the API needs at least `viewer`. */
 function requireRole(login: Login, need: Role, wanted: string | undefined): void {
   if (!login.userId) throw httpError(403, `บัญชี ${login.email} ยังไม่ได้รับสิทธิ์ใช้งาน AWM ติดต่อผู้ดูแลระบบของบริษัท`);
@@ -28,16 +36,14 @@ function requireRole(login: Login, need: Role, wanted: string | undefined): void
 }
 const ROLE_TH: Record<Role, string> = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 
-export function httpError(statusCode: number, message: string, details?: unknown) {
-  return Object.assign(new Error(message), { statusCode, details });
-}
-
 // Database errors become answers a person can act on.
 const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503': 400, '22P02': 400, '42501': 403, '23502': 400 };
 const PG_MESSAGE: [RegExp, string][] = [
   [/^insufficient free stock/, 'สต็อกที่ว่างให้เบิกไม่พอ (Lot / สถานะต้องตรงกัน)'],
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
+  [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
+  [/zones_warehouse_id_code_key/, 'มีรหัสโซนนี้อยู่แล้ว'],
   [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
   [/^last admin of the company/, 'ต้องมีผู้ดูแลระบบอย่างน้อย 1 คนในบริษัท'],
   [/tenants_code_key/, 'มีรหัสบริษัทนี้อยู่แล้ว'],
@@ -101,6 +107,10 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
          JOIN zones z ON z.id = r.zone_id JOIN rack_templates t ON t.id = r.template_id
         WHERE l.warehouse_id = $1 ORDER BY z.code, r.row_no`, [wh.id])).rows;
+    const areas = (await tx.query(
+      `SELECT a.id, a.kind, a.name, z.code AS zone_code, a.pos_x_mm, a.pos_y_mm, a.width_mm, a.length_mm
+         FROM floor_areas a JOIN layouts l ON l.id = a.layout_id AND l.status = 'published'
+         LEFT JOIN zones z ON z.id = a.zone_id WHERE l.warehouse_id = $1`, [wh.id])).rows;
     const locations = (await tx.query(
       `SELECT l.id, l.code, l.rack_id, l.status, l.local_x_mm, l.local_y_mm, l.local_z_mm, l.width_mm, l.depth_mm, l.height_mm,
               l.capacity_qty, l.capacity_uom, l.max_stack_layers, l.is_customized, o.occupancy, o.qty_in_capacity_uom, o.sku_count
@@ -117,7 +127,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       }));
       l.rotation_deg = rack.rotationDeg;
     }
-    return { warehouse: wh, zones, racks, locations: locations.filter((l) => l.center) };
+    return { warehouse: wh, zones, racks, areas, locations: locations.filter((l) => l.center) };
   }));
 
   // X-Ray search: a location code, a SKU, a product name or a lot.
@@ -166,10 +176,11 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     }>(c);
     const product = (await tx.query('SELECT id FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
+    // KEY SHARE: the cell cannot be retired by a layout publish or template edit until this movement commits.
     const locId = async (code?: string) => {
       if (!code) return null;
       const row = (await tx.query(
-        "SELECT id FROM locations WHERE warehouse_id = $1 AND code = upper($2) AND status <> 'retired'", [b.warehouseId, code.trim()])).rows[0];
+        "SELECT id FROM locations WHERE warehouse_id = $1 AND code = upper($2) AND status <> 'retired' FOR KEY SHARE", [b.warehouseId, code.trim()])).rows[0];
       if (!row) throw httpError(400, `ไม่พบ Location ${code}`);
       return row.id as string;
     };
@@ -190,6 +201,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   // Template edits apply at once (พี่ต้อย's decision): every placed rack regenerates in the same transaction,
   // unless a cell holding stock would disappear — then nothing changes and the conflicts come back.
   app.put('/api/templates/:id', (c) => reply(c, 'manager', async (tx, me) => {
+      await lockStructure(tx);
       const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [c.req.param('id')])).rows[0];
       if (!before) throw httpError(404, 'template not found');
       if (before.tenant_id === null) throw httpError(403, 'built-in templates are read-only: copy it first');
@@ -214,19 +226,26 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
       for (const r of racks) {
         const desired = generateLocations({ template, rack: toRack(r), zoneCode: r.zone_code, profiles });
-        const plan = planRegeneration(await loadStoredLocations(tx, [r.id]), desired);
+        const plan = planRegeneration(await lockStoredLocations(tx, { rackIds: [r.id] }), desired);
         if (!plan.ok) {
           throw httpError(409, 'มีช่องที่ยังมีสินค้าและจะหายไป ย้ายสินค้าออกก่อน', plan.conflicts.map((c) => ({ code: c.code, stockQty: c.stockQty })));
         }
-        for (const spec of plan.create) await insertLocation(tx, r.warehouse_id, spec);
-        for (const u of plan.update) await updateLocation(tx, u.id, u.changes);
-        for (const loc of plan.retire) await updateLocation(tx, loc.id, { status: 'retired', rackId: null });
+        await applyPlan(tx, r.warehouse_id, plan);
         summary.created += plan.create.length; summary.updated += plan.update.length;
         summary.retired += plan.retire.length; summary.unchanged += plan.unchanged;
       }
       await audit(tx, 'rack_template', template.id, 'edit', toTemplate(before), template, me.email);
       return summary;
     }));
+
+  // ───────────── 2D Layout Editor (manager) ─────────────
+  // The draft is one document: saved whole, checked on every save, and turned into cells only by publish.
+  app.get('/api/warehouses/:id/layout', (c) => reply(c, 'manager', (tx) => loadEditor(tx, uuidParam(c, 'id'))));
+  app.put('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', async (tx) => saveDraft(tx, uuidParam(c, 'id'), await body(c))));
+  app.delete('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', (tx, me) => discardDraft(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/warehouses/:id/layout/publish', (c) => reply(c, 'manager', async (tx, me) =>
+    publishDraft(tx, uuidParam(c, 'id'), (await body<{ revision?: number }>(c)).revision, me.email)));
+  app.post('/api/warehouses/:id/zones', (c) => reply(c, 'manager', async (tx, me) => addZone(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Site edits on one cell.
   app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => {

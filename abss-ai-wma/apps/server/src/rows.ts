@@ -1,6 +1,6 @@
 // Database rows ↔ location-core shapes. The only place that knows both spellings.
 
-import type { LocationProfile, Rack, RackTemplate, StoredLocation, LocationSpec } from '../../../packages/location-core/src/index.ts';
+import type { LocationProfile, Rack, RackTemplate, StoredLocation, LocationSpec, RegenerationPlan } from '../../../packages/location-core/src/index.ts';
 import type { Tx } from './db.ts';
 
 export async function loadProfiles(tx: Tx): Promise<Map<string, LocationProfile>> {
@@ -28,11 +28,24 @@ export function toRack(r: Record<string, any>): Rack {
   };
 }
 
-/** Live locations of the given racks, with the stock they hold. */
-export async function loadStoredLocations(tx: Tx, rackIds: string[]): Promise<StoredLocation[]> {
+/**
+ * Live locations of the given racks (or of a whole warehouse), with the stock they hold, locked until the
+ * transaction ends: goods cannot arrive in a cell while a regeneration decides whether it may disappear.
+ */
+export async function lockStoredLocations(tx: Tx, where: { rackIds: string[] } | { warehouseId: string }): Promise<StoredLocation[]> {
+  const [cond, value] = 'rackIds' in where ? ['l.rack_id = ANY($1)', where.rackIds] : ['l.warehouse_id = $1', where.warehouseId];
+  // Lock first, read second: the stock sum must be taken after any receive we waited for has committed.
+  await tx.query(`SELECT 1 FROM locations l WHERE ${cond} AND l.status <> 'retired' ORDER BY l.id FOR UPDATE`, [value]);
+  return loadStoredLocations(tx, cond, value);
+}
+
+export const loadWarehouseLocations = (tx: Tx, warehouseId: string) => loadStoredLocations(tx, 'l.warehouse_id = $1', warehouseId);
+
+async function loadStoredLocations(tx: Tx, cond: string, value: unknown): Promise<StoredLocation[]> {
   const { rows } = await tx.query(
-    `SELECT l.*, coalesce((SELECT sum(qty) FROM inventory i WHERE i.location_id = l.id), 0) AS stock_qty
-       FROM locations l WHERE l.rack_id = ANY($1) AND l.status <> 'retired'`, [rackIds]);
+    `SELECT l.*, coalesce(s.qty, 0) AS stock_qty
+       FROM locations l LEFT JOIN (SELECT location_id, sum(qty) AS qty FROM inventory GROUP BY location_id) s ON s.location_id = l.id
+      WHERE ${cond} AND l.status <> 'retired'`, [value]);
   return rows.map(toStored);
 }
 
@@ -78,6 +91,46 @@ export async function updateLocation(tx: Tx, id: string, changes: Record<string,
   if (entries.length === 0) return;
   const sets = entries.map(([k], i) => `${COLUMN[k]} = $${i + 2}`);
   await tx.query(`UPDATE locations SET ${sets.join(', ')} WHERE id = $1`, [id, ...entries.map(([, v]) => v)]);
+}
+
+/** Writes a regeneration plan. One statement per kind of change, so a warehouse of thousands of cells stays fast. */
+export async function applyPlan(tx: Tx, warehouseId: string, plan: RegenerationPlan): Promise<void> {
+  if (!plan.ok) throw new Error('refusing to apply a plan with conflicts');
+  await insertRows(tx, 'locations', plan.create.map((spec) => ({ warehouse_id: warehouseId, ...toColumns(spec) })));
+
+  const byColumns = new Map<string, Record<string, unknown>[]>();
+  for (const { id, changes } of plan.update) {
+    const row = toColumns(changes);
+    const key = Object.keys(row).sort().join();
+    byColumns.set(key, [...(byColumns.get(key) ?? []), { id, ...row }]);
+  }
+  for (const [key, rows] of byColumns) {
+    await tx.query(
+      `UPDATE locations l SET ${key.split(',').map((c) => `${c} = v.${c}`).join(', ')}
+         FROM jsonb_populate_recordset(NULL::locations, $1::jsonb) v WHERE l.id = v.id`, [JSON.stringify(rows)]);
+  }
+  if (plan.retire.length > 0) {
+    await tx.query("UPDATE locations SET status = 'retired', rack_id = NULL WHERE id = ANY($1)", [plan.retire.map((l) => l.id)]);
+  }
+}
+
+function toColumns(fields: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([k]) => k in COLUMN).map(([k, v]) => [COLUMN[k], v]));
+}
+
+/** Inserts many rows in one statement. Every row must have the same columns; missing ones take their defaults. */
+export async function insertRows(tx: Tx, table: 'locations' | 'racks' | 'floor_areas', rows: Record<string, unknown>[]): Promise<void> {
+  if (rows.length === 0) return;
+  const cols = Object.keys(rows[0]).join(', ');
+  await tx.query(`INSERT INTO ${table} (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`, [JSON.stringify(rows)]);
+}
+
+/**
+ * One structural change at a time per company: a template edit and a layout publish both regenerate cells,
+ * and must not each work from the other's old picture.
+ */
+export async function lockStructure(tx: Tx): Promise<void> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('awm.structure:' || current_tenant()::text, 0))");
 }
 
 export async function audit(tx: Tx, entity: string, entityId: string, action: string, before: unknown, after: unknown, actor = 'web'): Promise<void> {

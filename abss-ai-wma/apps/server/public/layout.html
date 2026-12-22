@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · วางผังคลัง 2D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/layout.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><a href="/" class="logo">AWM</a><span id="wh-name" class="muted">กำลังโหลด…</span></div>
+    <span id="status" class="chip" role="status"></span>
+    <div class="tools">
+      <button id="undo" class="ghost" title="Ctrl+Z" disabled>เลิกทำ</button>
+      <button id="redo" class="ghost" title="Ctrl+Shift+Z" disabled>ทำซ้ำ</button>
+      <button id="discard" class="ghost" disabled>ทิ้งร่าง</button>
+      <button id="publish" disabled>เผยแพร่ผัง</button>
+      <a href="/" class="button ghost">กลับไปหน้า 3D</a>
+    </div>
+  </header>
+
+  <div id="gate" class="gate" hidden><div class="card"></div></div>
+
+  <main class="editor">
+    <aside class="palette">
+      <h3>เส้นพื้น</h3>
+      <div class="modes">
+        <button class="ghost" data-draw="zone"><i class="swatch zone"></i>วาดเส้นโซน</button>
+        <button class="ghost" data-draw="aisle"><i class="swatch aisle"></i>วาดทางเดิน</button>
+      </div>
+      <label class="field">โซนของสิ่งที่วางใหม่ <select id="zone"></select></label>
+      <button id="add-zone" class="ghost small-btn">เพิ่มโซนใหม่</button>
+      <h3>โครงเก็บของ</h3>
+      <p class="muted small">ลากไปวางบนผัง หรือคลิกแล้วคลิกตำแหน่งบนผัง</p>
+      <div id="racks"></div>
+    </aside>
+
+    <section id="board">
+      <svg id="plan" tabindex="0" aria-label="ผังคลังมุมบน"></svg>
+      <div class="views">
+        <button id="fit">พอดีจอ</button>
+        <button id="zoom-in" aria-label="ขยาย">+</button>
+        <button id="zoom-out" aria-label="ย่อ">−</button>
+        <label class="snap">กริด <select id="snap">
+          <option value="50">5 ซม.</option><option value="100" selected>10 ซม.</option>
+          <option value="500">50 ซม.</option><option value="1000">1 ม.</option>
+        </select></label>
+      </div>
+      <output id="cursor" class="tip" hidden></output>
+    </section>
+
+    <aside class="panel tab">
+      <div id="inspector"></div>
+      <div id="check"></div>
+    </aside>
+  </main>
+
+  <dialog id="confirm"></dialog>
+  <dialog id="zone-dialog">
+    <form method="dialog" class="form" id="zone-form">
+      <h2>เพิ่มโซนใหม่</h2>
+      <div class="row">
+        <label>รหัสโซน <input name="code" required maxlength="2" placeholder="B"></label>
+        <label>ประเภท <select name="zoneType">
+          <option value="storage">จัดเก็บ</option><option value="picking">หยิบสินค้า</option><option value="bulk">กองพื้น</option>
+          <option value="staging">พักสินค้า</option><option value="dock">รับ-ส่งของ</option><option value="qc_hold">รอตรวจ</option><option value="returns">รับคืน</option>
+        </select></label>
+      </div>
+      <label>ชื่อโซน <input name="name" required maxlength="80" placeholder="ชั้นวางพาเลท 2"></label>
+      <p class="msg err" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="ghost" data-close>ยกเลิก</button><button>เพิ่มโซน</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/layout.js"></script>
+</body>
+</html>
