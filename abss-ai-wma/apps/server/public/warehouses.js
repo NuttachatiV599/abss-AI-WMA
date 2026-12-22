@@ -2,7 +2,7 @@
 // The choice is in the URL (?warehouse=…), so a link or a second tab keeps its own; the last one used is
 // remembered per company for the next visit.
 
-import { $, api, esc, fmt, ROLES } from './common.js';
+import { $, api, esc, fmt } from './common.js';
 
 const lastKey = (me) => `awm.warehouse.${me.company.id}`;
 export const pageUrl = (path, warehouse) => `${path}?warehouse=${warehouse.id}`;
@@ -15,36 +15,28 @@ export function chooseWarehouse(warehouses, me) {
   return chosen;
 }
 
-/**
- * Fills #warehouse with the switcher and, for a manager, the add and edit buttons.
- * `beforeLeave` finishes the page's own saving; if it throws, the page stays and nothing else happens.
- */
-export function showSwitcher({ warehouses, current, me, beforeLeave = async () => {} }) {
+/** Fills #warehouse in the top bar. `beforeLeave` finishes the page's own saving; if it throws, the page stays. */
+export function showSwitcher({ warehouses, current, beforeLeave }) {
   const el = $('#warehouse');
-  const canManage = ROLES.indexOf(me.company.role) >= ROLES.indexOf('manager');
+  if (!current) { el.textContent = 'ยังไม่มีคลัง'; return; }
   const name = (w) => esc(`${w.code} · ${w.name}`);
   el.innerHTML = `
     ${warehouses.length > 1
       ? `<select aria-label="คลัง">${warehouses.map((w) => `<option value="${w.id}" ${w === current ? 'selected' : ''}>${name(w)}</option>`).join('')}</select>`
-      : `<span>${current ? name(current) : 'ยังไม่มีคลัง'}</span>`}
-    ${current ? `<span class="muted size">${fmt(current.width_mm / 1000)} × ${fmt(current.length_mm / 1000)} ม.</span>` : ''}
-    ${canManage && current ? '<button type="button" class="ghost" data-edit>แก้ไข</button>' : ''}
-    ${canManage ? '<button type="button" class="ghost" data-add>+ เพิ่มคลัง</button>' : ''}`;
-
+      : `<span>${name(current)}</span>`}
+    <span class="muted size">${fmt(current.width_mm / 1000)} × ${fmt(current.length_mm / 1000)} ม.</span>`;
   const select = el.querySelector('select');
   select?.addEventListener('change', async () => {
     try { await beforeLeave(); } catch { select.value = current.id; return; }
-    location.href = pageUrl(location.pathname, { id: select.value });
+    location.href = pageUrl(location.pathname, { id: select.value }) + location.hash;
   });
-  el.querySelector('[data-edit]')?.addEventListener('click', () => openForm(current, beforeLeave));
-  el.querySelector('[data-add]')?.addEventListener('click', () => openForm(null, beforeLeave));
 }
 
 const metres = (mm) => (mm === undefined ? '' : mm / 1000);
 const toMm = (input) => Math.round(Number(input.value) * 1000);
 
 /** Edits `warehouse`, or with null asks for a new one and opens it in the Layout Editor. */
-export function openForm(warehouse = null, beforeLeave = async () => {}) {
+export function openForm(warehouse = null) {
   const dialog = document.createElement('dialog');
   dialog.id = 'warehouse-dialog';
   const size = (name, label, value, max) =>
@@ -75,7 +67,6 @@ export function openForm(warehouse = null, beforeLeave = async () => {}) {
       code: form.code.value, name: form.elements.name.value, widthMm: toMm(form.widthM), lengthMm: toMm(form.lengthM), heightMm: toMm(form.heightM),
     });
     try {
-      await beforeLeave();
       const saved = warehouse
         ? await api(`/api/warehouses/${warehouse.id}`, { method: 'PUT', body })
         : await api('/api/warehouses', { method: 'POST', body });
@@ -91,7 +82,7 @@ export function openForm(warehouse = null, beforeLeave = async () => {}) {
 }
 
 /** The floor in its true proportions, the same way up as in the Layout Editor. */
-function drawFloor(w, l) {
+export function drawFloor(w, l) {
   if (!(w >= 1000 && l >= 1000)) return '<p class="muted small">ใส่กว้างและยาวเพื่อดูสัดส่วนพื้นที่</p>';
   const scale = Math.min(220 / w, 90 / l);
   const [pw, pl] = [w * scale, l * scale];

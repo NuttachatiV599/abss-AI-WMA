@@ -45,6 +45,9 @@ Try the Worker locally against your own Postgres: `npm run cf:dev` (uses `localC
 
 What the app does today:
 
+- **One frame on every page** (`public/shell.js`): menu on the left, narrowed to icons with ☰, or sliding in on a phone.
+  It shows only what the role may open. A new page = an HTML file, `await openPage('<id>')`, and one line in `NAV`.
+
 - **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
 - **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, change capacity on site, split an empty cell into -A / -B.
@@ -55,15 +58,15 @@ What the app does today:
   draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
-- **Warehouses** (หัวหน้าคลัง and up): **+ เพิ่มคลัง** in the top bar asks for a code, a name and the floor size in metres, then
-  opens the empty warehouse in the Layout Editor. Switch between warehouses at the top left; `?warehouse=` in the URL is the
+- **Warehouses** (`/warehouses.html`): **+ เพิ่มคลัง** (หัวหน้าคลัง and up) asks for a code, a name and the floor size in metres, then
+  opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
 
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
-  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้** tab: add people by email, change roles).
-  Someone who belongs to several companies switches at the top right. Platform admins (`AWM_ADMIN_EMAILS`)
+  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้และสิทธิ์** page: add people by email, change roles).
+  Someone who belongs to several companies switches at the top of the menu. Platform admins (`AWM_ADMIN_EMAILS`)
   can also create companies with their first admin. An email that passes Access but was never added sees
   "ยังไม่มีสิทธิ์ใช้งาน", and nothing else.
 

@@ -14,47 +14,44 @@
   </script>
 </head>
 <body>
+  <aside id="side" class="side"></aside>
+
   <header class="bar">
-    <div class="brand"><span class="logo">AWM</span><div id="warehouse" class="warehouse muted">กำลังโหลด…</div></div>
+    <h1>คลัง 3D</h1>
+    <div id="warehouse" class="warehouse"></div>
     <form id="search" class="search" autocomplete="off">
       <input id="q" type="search" placeholder="ค้นหา SKU, ชื่อสินค้า, Lot หรือรหัส Location เช่น F1-02-03" aria-label="ค้นหา">
       <button type="submit">X-Ray</button>
       <button type="button" id="clear" class="ghost" hidden>ล้าง</button>
     </form>
     <div id="hits" class="muted"></div>
-    <ul class="legend" aria-label="สีความจุ">
-      <li><i class="sw empty"></i>ว่าง</li>
-      <li><i class="sw partial"></i>บางส่วน</li>
-      <li><i class="sw full"></i>เต็ม</li>
-      <li><i class="sw over"></i>เกิน</li>
-      <li><i class="sw found"></i>พบ</li>
-    </ul>
-    <div id="me" class="me" hidden></div>
   </header>
 
-  <div id="gate" class="gate" hidden><div class="card"></div></div>
-
-  <main>
+  <main class="twin">
     <section id="stage" aria-label="คลังสินค้า 3D">
       <div class="views">
         <button data-view="iso">มุมเฉียง</button>
         <button data-view="top">มุมบน</button>
         <button data-view="front">ด้านหน้า</button>
-        <a id="edit-layout" class="button ghost need-manager" hidden>วางผัง 2D</a>
       </div>
+      <ul class="legend" aria-label="สีความจุ">
+        <li><i class="sw empty"></i>ว่าง</li>
+        <li><i class="sw partial"></i>บางส่วน</li>
+        <li><i class="sw full"></i>เต็ม</li>
+        <li><i class="sw over"></i>เกิน</li>
+        <li><i class="sw found"></i>พบ</li>
+      </ul>
       <div id="tip" class="tip" hidden></div>
       <div id="empty" class="next-step" hidden></div>
     </section>
 
     <aside class="panel">
       <nav class="tabs" role="tablist">
-        <button role="tab" data-tab="detail" aria-selected="true">ช่องเก็บ</button>
+        <button role="tab" data-tab="cell" aria-selected="true">ช่องเก็บ</button>
         <button role="tab" data-tab="move" class="need-operator">รับ / เบิก</button>
-        <button role="tab" data-tab="templates">Template</button>
-        <button role="tab" data-tab="people" class="need-admin">ผู้ใช้</button>
       </nav>
 
-      <div class="tab" id="tab-detail">
+      <div class="tab" id="tab-cell">
         <p id="detail-empty" class="muted">คลิกช่องบนโมเดล 3D หรือค้นหาเพื่อดูรายละเอียด</p>
         <div id="detail" hidden></div>
       </div>
@@ -83,40 +80,6 @@
           <button type="submit">บันทึก</button>
           <p id="move-msg" class="msg" role="status"></p>
         </form>
-      </div>
-
-      <div class="tab" id="tab-templates" hidden>
-        <div id="templates"></div>
-      </div>
-
-      <div class="tab" id="tab-people" hidden>
-        <h3>ผู้ใช้ของบริษัท <span id="people-company"></span></h3>
-        <table id="members"></table>
-        <p class="msg" id="members-msg" role="status"></p>
-        <h3>เพิ่มผู้ใช้ / เปลี่ยนสิทธิ์</h3>
-        <form id="member-form" class="form">
-          <label>อีเมล (ที่ใช้ login ผ่าน Cloudflare Access) <input name="email" type="email" required placeholder="name@abss.co.th"></label>
-          <div class="row">
-            <label>ชื่อที่แสดง <input name="displayName" placeholder="ไม่บังคับ"></label>
-            <label>บทบาท <select name="role"></select></label>
-          </div>
-          <button>บันทึก</button>
-          <p class="muted small">ผู้ดู: ดูคลังและค้นหา · พนักงานคลัง: + รับ / เบิก / โอน · หัวหน้าคลัง: + แก้ช่อง และ Template · ผู้ดูแลระบบ: + จัดการผู้ใช้</p>
-        </form>
-
-        <section id="companies" hidden>
-          <h3>บริษัททั้งหมด (ผู้ดูแลแพลตฟอร์ม)</h3>
-          <table id="company-list"></table>
-          <form id="company-form" class="form">
-            <div class="row">
-              <label>รหัสบริษัท <input name="code" required placeholder="ABSS" maxlength="20"></label>
-              <label>ชื่อบริษัท <input name="name" required placeholder="ABSS Co., Ltd."></label>
-            </div>
-            <label>อีเมลผู้ดูแลระบบคนแรก <input name="adminEmail" type="email" required placeholder="admin@company.co.th"></label>
-            <button>สร้างบริษัท</button>
-            <p class="msg" id="company-msg" role="status"></p>
-          </form>
-        </section>
       </div>
     </aside>
   </main>

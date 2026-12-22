@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · คลังสินค้า</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>คลังสินค้า</h1>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <p class="muted lead">ทุกคลังของบริษัท เลือกคลังเพื่อเปิดดู 3D หรือวางผัง</p>
+      <button id="add" class="need-manager">+ เพิ่มคลัง</button>
+    </div>
+    <div id="warehouses" class="cards"></div>
+  </main>
+
+  <script type="module" src="/warehouse-list.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · ผู้ใช้และสิทธิ์</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>ผู้ใช้และสิทธิ์</h1>
+  </header>
+
+  <main class="page">
+    <div class="columns">
+      <section class="card">
+        <h2>ผู้ใช้ของบริษัท <span id="people-company"></span></h2>
+        <table id="members"></table>
+        <p class="msg" id="members-msg" role="status"></p>
+      </section>
+      <section class="card">
+        <h2>เพิ่มผู้ใช้ / เปลี่ยนสิทธิ์</h2>
+        <form id="member-form" class="form">
+          <label>อีเมล (ที่ใช้ login ผ่าน Cloudflare Access) <input name="email" type="email" required placeholder="name@abss.co.th"></label>
+          <div class="row">
+            <label>ชื่อที่แสดง <input name="displayName" placeholder="ไม่บังคับ"></label>
+            <label>บทบาท <select name="role"></select></label>
+          </div>
+          <button>บันทึก</button>
+          <p class="muted small">ผู้ดู: ดูคลังและค้นหา · พนักงานคลัง: + รับ / เบิก / โอน · หัวหน้าคลัง: + แก้ช่อง และ Template · ผู้ดูแลระบบ: + จัดการผู้ใช้</p>
+        </form>
+      </section>
+      <section class="card" id="companies" hidden>
+        <h2>บริษัททั้งหมด (ผู้ดูแลแพลตฟอร์ม)</h2>
+        <table id="company-list"></table>
+        <form id="company-form" class="form">
+          <div class="row">
+            <label>รหัสบริษัท <input name="code" required placeholder="ABSS" maxlength="20"></label>
+            <label>ชื่อบริษัท <input name="name" required placeholder="ABSS Co., Ltd."></label>
+          </div>
+          <label>อีเมลผู้ดูแลระบบคนแรก <input name="adminEmail" type="email" required placeholder="admin@company.co.th"></label>
+          <button>สร้างบริษัท</button>
+          <p class="msg" id="company-msg" role="status"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/people.js"></script>
+</body>
+</html>
