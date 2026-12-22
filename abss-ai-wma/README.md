@@ -55,6 +55,10 @@ What the app does today:
   draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
+- **Warehouses** (หัวหน้าคลัง and up): **+ เพิ่มคลัง** in the top bar asks for a code, a name and the floor size in metres, then
+  opens the empty warehouse in the Layout Editor. Switch between warehouses at the top left; `?warehouse=` in the URL is the
+  one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -140,7 +144,8 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 | Method | Path | Does |
 | --- | --- | --- |
-| GET | `/api/warehouses` | Warehouses of the tenant |
+| GET · POST | `/api/warehouses` | Warehouses of the tenant; add one |
+| PUT | `/api/warehouses/:id` | Change its code, name or floor size |
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
 | GET | `/api/locations/:id` | One cell: stock, history, profile |
@@ -156,5 +161,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-Creating warehouses on screen, PO / order
-documents on top of `post_stock_movement()`, pathfinding and slotting.
+PO / order documents on top of `post_stock_movement()`, pathfinding and slotting.

@@ -17,7 +17,7 @@ input, select { font: inherit; border: 1px solid var(--line); border-radius: 6px
 .bar { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { display: flex; align-items: baseline; gap: 10px; }
 .logo { font-weight: 700; letter-spacing: .08em; color: var(--accent); }
-.search { display: flex; gap: 6px; flex: 1; min-width: 320px; max-width: 640px; }
+.search { display: flex; gap: 6px; flex: 1; min-width: 240px; max-width: 640px; }
 .legend { display: flex; gap: 12px; list-style: none; margin: 0 0 0 auto; padding: 0; color: var(--muted); font-size: 12.5px; }
 .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .sw.empty { background: var(--empty); } .sw.partial { background: var(--partial); } .sw.full { background: var(--full); }
@@ -74,3 +74,26 @@ body:not(.can-operate) .need-operator, body:not(.can-manage) .need-manager, body
 #members td select { padding: 3px 6px; width: 130px; }
 #members button, #company-list button { padding: 3px 8px; background: #fff; color: var(--danger); border-color: var(--line); }
 .small { font-size: 12px; }
+
+/* which warehouse, and the form that adds one */
+.warehouse { display: flex; align-items: center; gap: 8px; }
+.warehouse select { width: auto; max-width: 260px; padding: 3px 6px; }
+.warehouse button { padding: 3px 10px; font-size: 13px; }
+.warehouse > span:first-child { color: var(--ink); }
+.size { font-size: 13px; white-space: nowrap; }
+.next-step { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, 86%); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px 26px; text-align: center; z-index: 2; }
+.next-step h2 { margin: 0; font-size: 18px; }
+.next-step p { margin: 8px 0 14px; color: var(--muted); }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; width: min(480px, 92vw); color: var(--ink); }
+dialog::backdrop { background: rgba(29, 36, 51, .4); }
+dialog h2 { margin: 0 0 10px; font-size: 18px; }
+dialog ul { padding-left: 20px; margin: 8px 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.form .row.three { grid-template-columns: repeat(3, 1fr); }
+.form .row.code-name { grid-template-columns: 1fr 2fr; }
+.floor-preview { background: var(--bg); border-radius: 8px; padding: 10px; text-align: center; min-height: 60px; }
+.floor-preview svg { width: 100%; height: 130px; }
+.floor-preview rect { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+.floor-preview text { font-size: 11px; fill: var(--muted); }
+.floor-preview p { margin: 0; }

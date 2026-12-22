@@ -4,7 +4,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, fmt, esc, api, gate, signIn, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
+import { $, fmt, esc, api, signIn, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
+import { chooseWarehouse, openForm, pageUrl, showSwitcher } from './warehouses.js';
 
 const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f };
 const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [], me: null };
@@ -118,6 +119,8 @@ function buildScene(data) {
     s.position.set(loc.center.x - Math.cos(a) * off, 0.7, loc.center.z + Math.sin(a) * off);
     world.add(s);
   }
+  camera.far = Math.max(500, 4 * Math.max(W, L));
+  camera.updateProjectionMatrix();
   applyHighlight();
 }
 
@@ -144,7 +147,7 @@ function setView(kind) {
   world.updateMatrixWorld(true);
   const box = new THREE.Box3();
   for (const { hit } of state.cells.values()) box.expandByObject(hit);
-  if (box.isEmpty()) box.set(new THREE.Vector3(0, 0, -10), new THREE.Vector3(10, 3, 0));
+  if (box.isEmpty()) box.setFromObject(world); // nothing placed yet: the whole floor
   const c = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
   const r = Math.max(size.x, size.z, 6);
@@ -362,7 +365,7 @@ async function loadTemplates() {
   const list = await api('/api/templates');
   $('#templates').innerHTML = list.map((t) => `
     <form class="tpl form" data-id="${t.id}">
-      <header><b>${t.code}</b><span class="muted">${t.rack_type} · ใช้อยู่ ${t.rack_count} แถว · v${t.version}</span></header>
+      <header><b>${t.code}</b><span class="muted">${t.rack_type} · ใช้อยู่ ${t.rack_count} แถว (รวมทุกคลัง) · v${t.version}</span></header>
       <label>ความกว้างแต่ละ bay (มม.) <input name="bays" value="${t.bay_widths_mm.join(', ')}"></label>
       <label>ความสูงแต่ละชั้น (มม.) <input name="levels" value="${t.level_heights_mm.join(', ')}"></label>
       <div class="row">
@@ -501,6 +504,15 @@ for (const b of document.querySelectorAll('.views button')) b.addEventListener('
 async function reload() {
   state.scene = await api(`/api/warehouses/${state.warehouse.id}/scene`);
   buildScene(state.scene);
+  if (state.scene.locations.length > 0) $('#empty').hidden = true;
+  else showEmpty('คลังนี้ยังไม่มีช่องเก็บ', 'วางโครงในหน้าวางผัง 2D แล้วกดเผยแพร่ ช่องจะขึ้นที่นี่ทันที', `<a class="button" href="${pageUrl('/layout.html', state.warehouse)}">วางผัง 2D</a>`);
+}
+
+/** What to do next when there is nothing to draw; `action` only shows to people who may do it. */
+function showEmpty(title, text, action) {
+  const el = $('#empty');
+  el.hidden = false;
+  el.innerHTML = `<h2>${esc(title)}</h2><p class="need-manager">${esc(text)}</p><div class="need-manager">${action}</div>`;
 }
 
 async function boot() {
@@ -508,18 +520,22 @@ async function boot() {
   if (!me) return;
   await showMe(me);
   const [warehouses, products] = await Promise.all([api('/api/warehouses'), api('/api/products')]);
-  if (!warehouses.length) { $('#wh-name').textContent = 'บริษัทนี้ยังไม่มีคลังสินค้า'; return; }
-  state.warehouse = warehouses[0];
+  state.warehouse = chooseWarehouse(warehouses, me);
   state.products = products;
+  showSwitcher({ warehouses, current: state.warehouse, me });
+  resize();
+  if (!state.warehouse) {
+    showEmpty('บริษัทนี้ยังไม่มีคลังสินค้า', 'เริ่มจากสร้างคลังแรก ใส่ชื่อและขนาดพื้นที่ แล้ววางผังต่อได้เลย', '<button type="button">+ เพิ่มคลัง</button>');
+    $('#empty button').addEventListener('click', () => openForm());
+    return;
+  }
   $('#edit-layout').hidden = false;
-  $('#edit-layout').href = `/layout.html?warehouse=${state.warehouse.id}`;
-  $('#wh-name').textContent = `${state.warehouse.code} · ${state.warehouse.name}`;
+  $('#edit-layout').href = pageUrl('/layout.html', state.warehouse);
   moveForm.sku.innerHTML = products.map((p) => `<option value="${p.sku}">${p.sku} · ${p.name}</option>`).join('');
   syncMoveFields();
-  resize();
   await reload();
   setView('iso');
   const q = new URLSearchParams(location.search).get('q');
   if (q) { $('#q').value = q; $('#search').requestSubmit(); }
 }
-boot().catch((e) => { $('#wh-name').textContent = `เชื่อมต่อไม่ได้: ${e.message}`; });
+boot().catch((e) => { $('#warehouse').textContent = `เชื่อมต่อไม่ได้: ${e.message}`; });

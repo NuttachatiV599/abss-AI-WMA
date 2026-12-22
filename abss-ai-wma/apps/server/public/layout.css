@@ -17,6 +17,7 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .card-slot { position: relative; }
 .card-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; line-height: 1; background: none; border: 0; color: var(--muted); font-size: 17px; }
 .card-remove:hover { color: var(--danger); }
+.hint { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: #e8eefb; font-size: 13px; }
 #add-template { width: 100%; border-style: dashed; border-color: var(--accent); color: var(--accent); }
 
 #board { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #dfe3ea; }
@@ -57,14 +58,7 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .keys dd { margin: 0; }
 kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; background: #fafbfc; }
 
-dialog { border: 1px solid var(--line); border-radius: 12px; padding: 24px 28px; width: min(480px, 92vw); color: var(--ink); }
-dialog::backdrop { background: rgba(29, 36, 51, .4); }
-dialog h2 { margin: 0 0 10px; font-size: 18px; }
-dialog ul { padding-left: 20px; margin: 8px 0; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-
 dialog.wide { width: min(620px, 94vw); }
-.form .row.three { grid-template-columns: repeat(3, 1fr); }
 .form .kinds { display: flex; gap: 18px; }
 .form .kinds label, .form label.check { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; }
 .kinds input, .check input { width: auto; }
