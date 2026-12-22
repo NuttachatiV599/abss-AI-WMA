@@ -9,13 +9,19 @@ const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc23
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 
-const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [] };
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [], me: null };
 
 // ───────────────────────── api ─────────────────────────
+// x-tenant-id = the company picked in the header; the server only accepts one of the person's own companies.
+const COMPANY_KEY = 'awm.company';
 async function api(path, options = {}) {
-  const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...options });
+  const company = localStorage.getItem(COMPANY_KEY);
+  const headers = { 'content-type': 'application/json', ...(company ? { 'x-tenant-id': company } : {}) };
+  const res = await fetch(path, { headers, ...options });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error ?? res.statusText), { details: body.details });
+  if (!res.ok) throw Object.assign(new Error(body.error ?? res.statusText), { details: body.details, status: res.status });
   return body;
 }
 
@@ -242,11 +248,11 @@ async function select(id) {
       ${d.stock.map((s) => `<tr><td title="${s.name}">${s.sku}</td><td>${s.lot_no || '–'}</td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}</td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
-      <button data-act="receive">รับเข้าช่องนี้</button>
-      ${d.stock.length ? '<button data-act="pick">เบิกจากช่องนี้</button>' : ''}
-      <button data-act="capacity">แก้ความจุ</button>
-      <button data-act="block">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
-      ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split">แบ่งเป็น 2 ช่อง</button>' : ''}
+      <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
+      ${d.stock.length ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button>' : ''}
+      <button data-act="capacity" class="need-manager">แก้ความจุ</button>
+      <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
+      ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split" class="need-manager">แบ่งเป็น 2 ช่อง</button>' : ''}
     </div>
     <form id="cap-form" class="form row" hidden>
       <input name="cap" type="number" min="0.001" step="any" value="${d.capacity_qty ?? ''}" aria-label="ความจุใหม่ (${d.capacity_uom ?? ''})">
@@ -357,7 +363,7 @@ async function loadTemplates() {
         <label>ความลึก (มม.) <input name="depth" type="number" value="${t.depth_mm}"></label>
         <label>ตำแหน่งต่อช่อง <select name="positions">${[1, 2].map((n) => `<option ${n === t.positions_per_cell ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
-      <button ${t.tenant_id ? '' : 'disabled'}>บันทึก และอัปเดต Rack ที่ใช้อยู่ทันที</button>
+      <button class="need-manager" ${t.tenant_id ? '' : 'disabled'}>บันทึก และอัปเดต Rack ที่ใช้อยู่ทันที</button>
       <p class="msg" role="status"></p>
     </form>`).join('');
   for (const form of document.querySelectorAll('.tpl')) {
@@ -382,11 +388,116 @@ async function loadTemplates() {
   }
 }
 
+// ───────────────────────── people (company admin) ─────────────────────────
+const ROLES = ['viewer', 'operator', 'manager', 'admin'];
+const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
+const roleOptions = (current) => ROLES.map((r) => `<option value="${r}" ${r === current ? 'selected' : ''}>${ROLE_TH[r]}</option>`).join('');
+const when = (t) => (t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : 'ยังไม่เคย');
+
+async function loadPeople() {
+  const msg = $('#members-msg');
+  $('#people-company').textContent = state.me.company.name;
+  $('#member-form').role.innerHTML = roleOptions('operator');
+  try {
+    const members = await api('/api/members');
+    $('#members').innerHTML = `<thead><tr><th>อีเมล</th><th>บทบาท</th><th></th></tr></thead><tbody>
+      ${members.map((m) => `<tr data-email="${esc(m.email)}" data-id="${m.user_id}">
+        <td>${esc(m.email)}${m.email === state.me.email ? ' <span class="muted">(คุณ)</span>' : ''}
+          <div class="muted small">${m.display_name ? `${esc(m.display_name)} · ` : ''}เข้าล่าสุด ${when(m.last_seen_at)}</div></td>
+        <td><select aria-label="บทบาท">${roleOptions(m.role)}</select></td>
+        <td><button type="button" title="นำออกจากบริษัท">นำออก</button></td></tr>`).join('')}</tbody>`;
+  } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  $('#companies').hidden = !state.me.isPlatformAdmin;
+  if (state.me.isPlatformAdmin) loadCompanies();
+}
+
+$('#members').addEventListener('change', async (e) => {
+  const tr = e.target.closest('tr');
+  await memberAction(() => api('/api/members', { method: 'PUT', body: JSON.stringify({ email: tr.dataset.email, role: e.target.value }) }),
+    `เปลี่ยน ${tr.dataset.email} เป็น ${ROLE_TH[e.target.value]} แล้ว`);
+});
+$('#members').addEventListener('click', async (e) => {
+  if (e.target.tagName !== 'BUTTON') return;
+  const tr = e.target.closest('tr');
+  if (!confirm(`นำ ${tr.dataset.email} ออกจากบริษัท?`)) return;
+  await memberAction(() => api(`/api/members/${tr.dataset.id}`, { method: 'DELETE' }), `นำ ${tr.dataset.email} ออกแล้ว`);
+});
+$('#member-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const ok = await memberAction(() => api('/api/members', { method: 'PUT', body: JSON.stringify(f) }), `บันทึก ${f.email} เป็น ${ROLE_TH[f.role]} แล้ว`);
+  if (ok) e.target.reset();
+});
+async function memberAction(call, done) {
+  const msg = $('#members-msg');
+  try {
+    await call();
+    await loadPeople();
+    msg.className = 'msg ok'; msg.textContent = done;
+    return true;
+  } catch (err) {
+    msg.className = 'msg err'; msg.textContent = err.message;
+    await loadPeople();
+    return false;
+  }
+}
+
+async function loadCompanies() {
+  const list = await api('/api/companies');
+  $('#company-list').innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th class="num">ผู้ใช้</th></tr></thead><tbody>
+    ${list.map((t) => `<tr><td>${esc(t.code)}</td><td>${esc(t.name)}</td><td class="num">${t.members}</td></tr>`).join('')}</tbody>`;
+}
+$('#company-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('#company-msg');
+  const f = Object.fromEntries(new FormData(e.target));
+  try {
+    await api('/api/companies', { method: 'POST', body: JSON.stringify(f) });
+    msg.className = 'msg ok'; msg.textContent = `สร้าง ${f.code.toUpperCase()} แล้ว: สลับบริษัทได้ที่มุมขวาบน`;
+    e.target.reset();
+    await loadCompanies();
+    await showMe(await api('/api/me'));
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+});
+
+// ───────────────────────── who is signed in ─────────────────────────
+function gate(title, text, me) {
+  const g = $('#gate');
+  g.hidden = false;
+  g.querySelector('.card').innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>
+    ${me?.email ? `<p class="muted">เข้าสู่ระบบด้วย ${esc(me.email)}</p>` : ''}
+    <p><a href="${esc(me?.logoutUrl ?? '/cdn-cgi/access/logout')}">ออกจากระบบ / ใช้บัญชีอื่น</a></p>`;
+}
+
+async function showMe(me) {
+  state.me = me;
+  const role = me.company.role;
+  const rank = ROLES.indexOf(role);
+  document.body.classList.toggle('can-operate', rank >= 1);
+  document.body.classList.toggle('can-manage', rank >= 2);
+  document.body.classList.toggle('can-admin', rank >= 3);
+  localStorage.setItem(COMPANY_KEY, me.company.id);
+  const el = $('#me');
+  el.hidden = false;
+  el.innerHTML = `
+    ${me.companies.length > 1
+      ? `<select id="company" aria-label="บริษัท">${me.companies.map((c) => `<option value="${c.id}" ${c.id === me.company.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
+      : `<span>${esc(me.company.name)}</span>`}
+    <span class="role">${ROLE_TH[role]}</span>
+    <span class="muted" title="${esc(me.displayName)}">${esc(me.email)}</span>
+    <a href="${esc(me.logoutUrl)}">ออกจากระบบ</a>`;
+  el.querySelector('#company')?.addEventListener('change', (e) => {
+    localStorage.setItem(COMPANY_KEY, e.target.value);
+    location.reload();
+  });
+}
+
 // ───────────────────────── tabs + boot ─────────────────────────
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== `tab-${name}`;
   if (name === 'templates') loadTemplates();
+  if (name === 'people') loadPeople();
 }
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
 for (const b of document.querySelectorAll('.views button')) b.addEventListener('click', () => setView(b.dataset.view));
@@ -397,8 +508,15 @@ async function reload() {
 }
 
 async function boot() {
+  let me;
+  try { me = await api('/api/me'); } catch (e) {
+    return gate('เข้าสู่ระบบไม่สำเร็จ', e.status === 401 ? 'กรุณาเปิดผ่านลิงก์ที่มีการ login (Cloudflare Access) อีกครั้ง' : e.message);
+  }
+  if (!me.userId) return gate('ยังไม่มีสิทธิ์ใช้งาน', 'บัญชีนี้ login ได้แล้ว แต่ยังไม่ได้ถูกเพิ่มเข้าบริษัทใน AWM แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้', me);
+  if (!me.company) return gate('ยังไม่ได้อยู่ในบริษัทใด', 'แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้', me);
+  await showMe(me);
   const [warehouses, products] = await Promise.all([api('/api/warehouses'), api('/api/products')]);
-  if (!warehouses.length) { $('#wh-name').textContent = 'ยังไม่มีคลัง: รัน npm run db:seed'; return; }
+  if (!warehouses.length) { $('#wh-name').textContent = 'บริษัทนี้ยังไม่มีคลังสินค้า'; return; }
   state.warehouse = warehouses[0];
   state.products = products;
   $('#wh-name').textContent = `${state.warehouse.code} · ${state.warehouse.name}`;

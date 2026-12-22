@@ -8,11 +8,11 @@
   "scripts": {
     "start": "node apps/server/src/main.ts",
     "dev": "node --watch apps/server/src/main.ts",
-    "test": "node --test 'packages/*/test/*.test.ts'",
+    "test": "node --test 'packages/*/test/*.test.ts' 'apps/*/test/*.test.ts'",
     "typecheck": "tsc --noEmit",
     "db:reset": "bash db/reset.sh",
     "db:seed": "node scripts/seed-demo.ts | psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\"",
-    "db:test": "psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\" -f db/tests/stock_and_rls.sql",
+    "db:test": "psql -v ON_ERROR_STOP=1 -q \"$DATABASE_URL\" -f db/tests/stock_and_rls.sql -f db/tests/users_roles.sql",
     "db:migrate": "bash db/migrate.sh",
     "web:build": "bash scripts/build-web.sh",
     "cf:dev": "bash scripts/build-web.sh && wrangler dev",

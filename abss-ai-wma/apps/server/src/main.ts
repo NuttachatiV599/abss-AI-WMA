@@ -1,5 +1,7 @@
 // AWM on Node: the API and the 3D twin from one process (local dev and Docker).
 //   DATABASE_URL=postgresql://… PORT=3000 node apps/server/src/main.ts
+// Login: behind Cloudflare Access set ACCESS_TEAM_DOMAIN + ACCESS_AUD; on your own machine set
+// AWM_DEV_EMAIL=you@example.com (and AWM_ADMIN_EMAILS to the same when migrating) to be that person.
 // On Cloudflare the same API runs from worker.ts, and the static files are served as Worker assets.
 
 import { Hono } from 'hono';
@@ -10,6 +12,7 @@ import { dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import pg from 'pg';
 import { createApi } from './routes.ts';
+import { identityFromEnv } from './identity.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicRoot = relative(process.cwd(), join(here, '..', 'public')) || '.';
@@ -24,7 +27,7 @@ const app = new Hono();
 app.route('/', createApi(() => async () => {
   const client = await pool.connect();
   return { tx: client, release: () => client.release() };
-}));
+}, identityFromEnv(process.env)));
 app.use('/vendor/three/*', serveStatic({ root: threeRoot, rewriteRequestPath: (p) => p.replace(/^\/vendor\/three/, '') }));
 app.use('/*', serveStatic({ root: publicRoot }));
 

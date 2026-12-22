@@ -17,8 +17,8 @@ Without Docker (Node 22.18+ and PostgreSQL 16):
 ```bash
 npm install
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/awm
-SEED_DEMO=1 npm run db:migrate   # schema + pilot data, safe to re-run
-npm start                    # http://localhost:3000
+SEED_DEMO=1 AWM_ADMIN_EMAILS=me@example.com npm run db:migrate   # schema + pilot data + you as admin, safe to re-run
+AWM_DEV_EMAIL=me@example.com npm start   # http://localhost:3000, signed in as me@example.com
 ```
 
 ## Deploy to Cloudflare
@@ -33,6 +33,10 @@ tests → `db/migrate.sh` (new migrations only) → `scripts/cloudflare-hyperdri
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret |
 | `DATABASE_URL` (Neon **direct** connection string) | GitHub Actions secret |
 | Cloudflare Access on the Worker | Cloudflare dashboard → Workers & Pages → awm → Access |
+| `AWM_ADMIN_EMAILS` (comma-separated: who is always a platform admin) | GitHub Actions **secret** (the repo is public; variables show in logs) |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (Zero Trust team name; Access app → Application Audience (AUD) Tag) | defaults in `deploy.yml`; a GitHub variable of the same name overrides |
+
+Without `AWM_ADMIN_EMAILS`, the deploy is skipped: the live site never runs without login.
 
 Hyperdrive query caching is kept **off** on purpose: the tenant is set with `set_config()`, so two companies
 send identical SELECT text, and a cached answer would cross tenants.
@@ -47,7 +51,22 @@ What the app does today:
 - **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
-The tenant comes from the `x-tenant-id` header (default: the pilot tenant) until login is added.
+- **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
+  request, finds the email's company and role, and runs the request as that company (RLS). Roles:
+  ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
+  (+ edit cells and templates) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้** tab: add people by email, change roles).
+  Someone who belongs to several companies switches at the top right. Platform admins (`AWM_ADMIN_EMAILS`)
+  can also create companies with their first admin. An email that passes Access but was never added sees
+  "ยังไม่มีสิทธิ์ใช้งาน", and nothing else.
+
+## Login, in one paragraph
+
+Cloudflare Access proves the email (`apps/server/src/access.ts` checks the `Cf-Access-Jwt-Assertion` RS256
+signature against the team's keys, plus issuer, audience and expiry). `awm.login(email)` (migration 005) returns
+the person's companies and roles; `apps/server/src/db.ts` sets `app.user_id` and `app.tenant_id` in the request's
+transaction. Company admin actions go through SECURITY DEFINER functions that check, in the database, that
+`app.user_id` is an admin of `app.tenant_id`, and a company always keeps at least one admin. On your own machine
+there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and send `x-dev-email` to act as someone else.
 
 ## What is here
 
@@ -58,9 +77,11 @@ The tenant comes from the `x-tenant-id` header (default: the pilot tenant) until
 | `db/migrations/003_stock.sql` | `post_stock_movement()`: the only writer of inventory; view `v_location_occupancy` |
 | `packages/location-core` | Location codes, generating cells from templates, regeneration plans, split / merge, 3D coordinates |
 | `scripts/seed-demo.ts` | Pilot site: zone F1 (5.8 × 4.8 m, 9 cells × 100 cans) and one selective rack in zone A |
-| `db/tests/stock_and_rls.sql` | Integration checks: stock posting, unit conversion, blocked cells, tenant isolation |
+| `db/tests/stock_and_rls.sql`, `db/tests/users_roles.sql` | Integration checks: stock posting, unit conversion, blocked cells, tenant isolation; login, roles, company admin |
 | `apps/server` | Hono API (`src/routes.ts`), run by Node (`src/main.ts`) or Cloudflare Workers (`src/worker.ts`), and the Three.js twin (`public/`) |
 | `db/migrate.sh`, `db/migrations/004_app_role_membership.sql` | Apply new migrations once each; let a non-superuser owner (Neon) switch to `awm_app` |
+| `db/migrations/005_users_roles.sql`, `db/bootstrap-admins.sql` | People, company memberships and roles; login and admin functions; platform admins from `AWM_ADMIN_EMAILS` |
+| `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
@@ -70,13 +91,13 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 32 unit tests
+npm test                         # 35 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
 npm run db:reset                 # drop + rebuild schema awm
 npm run db:seed                  # pilot data
-npm run db:test                  # 21 database checks, rolled back afterwards
+npm run db:test                  # 43 database checks, rolled back afterwards
 ```
 
 ## Rules the code enforces

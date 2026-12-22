@@ -16,6 +16,9 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/awm
       SEED_DEMO: "1"
+      # no Cloudflare Access locally: you are this person, a platform admin (try others with the x-dev-email header)
+      AWM_DEV_EMAIL: admin@demo.local
+      AWM_ADMIN_EMAILS: admin@demo.local
     ports: ["3000:3000"]
     depends_on:
       db: { condition: service_healthy }

@@ -60,3 +60,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tpl { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
 .tpl header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
 .tpl header b { font-family: ui-monospace, Menlo, monospace; }
+
+/* who is signed in, and what their role lets them see */
+.me { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.me select { width: auto; padding: 3px 6px; }
+.me a { color: var(--muted); }
+.role { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #e8eefb; color: var(--accent); }
+body:not(.can-operate) .need-operator, body:not(.can-manage) .need-manager, body:not(.can-admin) .need-admin { display: none !important; }
+.gate { position: fixed; inset: 0; background: rgba(246, 247, 249, .96); display: grid; place-items: center; z-index: 10; }
+.gate .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; max-width: 460px; }
+.gate h2 { margin: 0 0 8px; }
+#members td select { padding: 3px 6px; width: 130px; }
+#members button, #company-list button { padding: 3px 8px; background: #fff; color: var(--danger); border-color: var(--line); }
+.small { font-size: 12px; }

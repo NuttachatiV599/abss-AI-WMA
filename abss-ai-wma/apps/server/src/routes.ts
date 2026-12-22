@@ -3,32 +3,45 @@ import {
   generateLocations, planRegeneration, splitLocation, mergeLocations, resizeLocation, SiteEditError, assertTemplate,
   locationCenter, toThree,
 } from '../../../packages/location-core/src/index.ts';
-import { withTenant, type Connect, type Tx } from './db.ts';
+import { withLogin, atLeast, ROLES, type Connect, type Tx, type Role, type Login } from './db.ts';
 import {
   loadProfiles, toTemplate, toRack, loadStoredLocations, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
+import { LOGOUT_PATH, type Identify } from './identity.ts';
 
-const DEMO_TENANT = '00000000-0000-4000-8000-000000000001';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Until login exists, the tenant comes from a header (dev default: the pilot tenant). */
-function tenantOf(c: Context): string {
-  const id = c.req.header('x-tenant-id') ?? DEMO_TENANT;
-  if (!UUID_RE.test(id)) throw httpError(400, 'x-tenant-id must be a UUID');
+/** The company the browser is working in (x-tenant-id). It only chooses among the person's own companies. */
+function wantedCompany(c: Context): string | undefined {
+  const id = c.req.header('x-tenant-id') || undefined;
+  if (id && !UUID_RE.test(id)) throw httpError(400, 'x-tenant-id must be a UUID');
   return id;
 }
+
+/** What a role may do. Everything else in the API needs at least `viewer`. */
+function requireRole(login: Login, need: Role, wanted: string | undefined): void {
+  if (!login.userId) throw httpError(403, `บัญชี ${login.email} ยังไม่ได้รับสิทธิ์ใช้งาน AWM ติดต่อผู้ดูแลระบบของบริษัท`);
+  if (!login.company) throw httpError(403, 'บัญชีนี้ยังไม่ได้อยู่ในบริษัทใด ติดต่อผู้ดูแลระบบ');
+  if (wanted && wanted !== login.company.id) throw httpError(403, 'คุณไม่ได้อยู่ในบริษัทนี้');
+  if (!atLeast(login.company.role, need)) throw httpError(403, `ต้องเป็น ${ROLE_TH[need]} ขึ้นไป (คุณเป็น ${ROLE_TH[login.company.role]})`);
+}
+const ROLE_TH: Record<Role, string> = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 
 export function httpError(statusCode: number, message: string, details?: unknown) {
   return Object.assign(new Error(message), { statusCode, details });
 }
 
 // Database errors become answers a person can act on.
-const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503': 400, '22P02': 400, '42501': 403 };
+const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503': 400, '22P02': 400, '42501': 403, '23502': 400 };
 const PG_MESSAGE: [RegExp, string][] = [
   [/^insufficient free stock/, 'สต็อกที่ว่างให้เบิกไม่พอ (Lot / สถานะต้องตรงกัน)'],
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
+  [/^last admin of the company/, 'ต้องมีผู้ดูแลระบบอย่างน้อย 1 คนในบริษัท'],
+  [/tenants_code_key/, 'มีรหัสบริษัทนี้อยู่แล้ว'],
+  [/admin role required/, 'ต้องเป็นผู้ดูแลระบบ'],
 ];
 function translate(message: string): string {
   for (const [re, thai] of PG_MESSAGE) {
@@ -42,10 +55,20 @@ function translate(message: string): string {
  * The whole API as one Hono app. The same object runs on Node (main.ts) and on Cloudflare Workers (worker.ts);
  * each host only says how to get a database connection for the current request.
  */
-export function createApi(connectFor: (c: Context) => Connect) {
+export function createApi(connectFor: (c: Context) => Connect, identify: Identify) {
   const app = new Hono();
-  /** Runs `work` in the request's tenant transaction and answers with its result as JSON. */
-  const reply = async <T>(c: Context, work: (tx: Tx) => Promise<T>) => c.json(await withTenant(connectFor(c), tenantOf(c), work) as any);
+  /**
+   * Runs `work` as the signed-in person, in their company's transaction, if their role is at least `need`,
+   * and answers with its result as JSON.
+   */
+  const reply = async <T>(c: Context, need: Role, work: (tx: Tx, login: Login) => Promise<T>) => {
+    const email = await identify(c);
+    const wanted = wantedCompany(c);
+    return c.json(await withLogin(connectFor(c), email, wanted, (tx, login) => {
+      requireRole(login, need, wanted);
+      return work(tx, login);
+    }) as any);
+  };
   const body = async <B>(c: Context): Promise<B> => (await c.req.json().catch(() => ({}))) as B;
 
   app.onError((err: any, c) => {
@@ -57,11 +80,19 @@ export function createApi(connectFor: (c: Context) => Connect) {
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
-  app.get('/api/warehouses', (c) => reply(c, async (tx) =>
+  // Who am I, which companies can I work in, and with which role. Answers even for an unregistered email,
+  // so the page can say so instead of failing.
+  app.get('/api/me', async (c) => {
+    const email = await identify(c);
+    const login = await withLogin(connectFor(c), email, wantedCompany(c), async (_tx, login) => login);
+    return c.json({ ...login, logoutUrl: LOGOUT_PATH });
+  });
+
+  app.get('/api/warehouses', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm, track_handling_units FROM warehouses ORDER BY code')).rows));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.
-  app.get('/api/warehouses/:id/scene', (c) => reply(c, async (tx) => {
+  app.get('/api/warehouses/:id/scene', (c) => reply(c, 'viewer', async (tx) => {
     const wh = (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm FROM warehouses WHERE id = $1', [c.req.param('id')])).rows[0];
     if (!wh) throw httpError(404, 'warehouse not found');
     const zones = (await tx.query('SELECT id, code, name, zone_type FROM zones WHERE warehouse_id = $1 ORDER BY code', [wh.id])).rows;
@@ -90,7 +121,7 @@ export function createApi(connectFor: (c: Context) => Connect) {
   }));
 
   // X-Ray search: a location code, a SKU, a product name or a lot.
-  app.get('/api/warehouses/:id/search', (c) => reply(c, async (tx) => {
+  app.get('/api/warehouses/:id/search', (c) => reply(c, 'viewer', async (tx) => {
     const q = (c.req.query('q') ?? '').trim();
     if (q.length === 0) return [];
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
@@ -104,7 +135,7 @@ export function createApi(connectFor: (c: Context) => Connect) {
         ORDER BY l.pick_sequence, l.code LIMIT 500`, [c.req.param('id'), like])).rows;
   }));
 
-  app.get('/api/locations/:id', (c) => reply(c, async (tx) => {
+  app.get('/api/locations/:id', (c) => reply(c, 'viewer', async (tx) => {
     const loc = (await tx.query(
       `SELECT l.*, o.occupancy, o.qty_in_capacity_uom, p.code AS profile_code, p.name AS profile_name
          FROM locations l JOIN v_location_occupancy o ON o.location_id = l.id
@@ -122,13 +153,13 @@ export function createApi(connectFor: (c: Context) => Connect) {
     return { ...loc, stock, history };
   }));
 
-  app.get('/api/products', (c) => reply(c, async (tx) =>
+  app.get('/api/products', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query(
       `SELECT p.id, p.sku, p.name, p.base_uom, coalesce(json_agg(u.uom) FILTER (WHERE u.uom IS NOT NULL), '[]') AS uoms
          FROM products p LEFT JOIN product_uoms u ON u.product_id = p.id GROUP BY p.id ORDER BY p.sku`)).rows));
 
   // Receive, pick, transfer: everything goes through post_stock_movement().
-  app.post('/api/movements', (c) => reply(c, async (tx) => {
+  app.post('/api/movements', (c) => reply(c, 'operator', async (tx, me) => {
     const b = await body<{
       warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
@@ -145,12 +176,12 @@ export function createApi(connectFor: (c: Context) => Connect) {
     const from = await locId(b.fromCode);
     const to = await locId(b.toCode);
     const id = (await tx.query(
-      `SELECT post_stock_movement($1, $2, $3, $4, $5, $6, $7, $8, '', $9, NULL, 'good', 'good', $10, 'web') AS id`,
-      [b.warehouseId, b.type, product.id, b.qty, b.uom, from, to, b.lotNo ?? '', b.expiryDate || null, b.refDoc ?? null])).rows[0].id;
+      `SELECT post_stock_movement($1, $2, $3, $4, $5, $6, $7, $8, '', $9, NULL, 'good', 'good', $10, $11) AS id`,
+      [b.warehouseId, b.type, product.id, b.qty, b.uom, from, to, b.lotNo ?? '', b.expiryDate || null, b.refDoc ?? null, me.email])).rows[0].id;
     return { id };
   }));
 
-  app.get('/api/templates', (c) => reply(c, async (tx) =>
+  app.get('/api/templates', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query(
       `SELECT t.*, (SELECT count(*) FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
                      WHERE r.template_id = t.id)::int AS rack_count
@@ -158,7 +189,7 @@ export function createApi(connectFor: (c: Context) => Connect) {
 
   // Template edits apply at once (พี่ต้อย's decision): every placed rack regenerates in the same transaction,
   // unless a cell holding stock would disappear — then nothing changes and the conflicts come back.
-  app.put('/api/templates/:id', (c) => reply(c, async (tx) => {
+  app.put('/api/templates/:id', (c) => reply(c, 'manager', async (tx, me) => {
       const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [c.req.param('id')])).rows[0];
       if (!before) throw httpError(404, 'template not found');
       if (before.tenant_id === null) throw httpError(403, 'built-in templates are read-only: copy it first');
@@ -193,12 +224,12 @@ export function createApi(connectFor: (c: Context) => Connect) {
         summary.created += plan.create.length; summary.updated += plan.update.length;
         summary.retired += plan.retire.length; summary.unchanged += plan.unchanged;
       }
-      await audit(tx, 'rack_template', template.id, 'edit', toTemplate(before), template);
+      await audit(tx, 'rack_template', template.id, 'edit', toTemplate(before), template, me.email);
       return summary;
     }));
 
   // Site edits on one cell.
-  app.patch('/api/locations/:id', (c) => reply(c, async (tx) => {
+  app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => {
       const loc = await loadStoredLocation(tx, c.req.param('id'));
       if (!loc) throw httpError(404, 'location not found');
       const req = await body<{ capacityQty?: number; widthMm?: number; depthMm?: number; status?: 'active' | 'blocked' }>(c);
@@ -211,11 +242,11 @@ export function createApi(connectFor: (c: Context) => Connect) {
         const { changes } = siteEdit(() => resizeLocation(loc, size));
         await updateLocation(tx, loc.id, changes);
       }
-      await audit(tx, 'location', loc.id, 'edit', loc, req);
+      await audit(tx, 'location', loc.id, 'edit', loc, req, me.email);
       return { ok: true };
     }));
 
-  app.post('/api/locations/:id/split', (c) => reply(c, async (tx) => {
+  app.post('/api/locations/:id/split', (c) => reply(c, 'manager', async (tx, me) => {
     const loc = await loadStoredLocation(tx, c.req.param('id'));
     if (!loc) throw httpError(404, 'location not found');
     const { count, axis } = await body<{ count: number; axis?: 'width' | 'depth' }>(c);
@@ -224,19 +255,60 @@ export function createApi(connectFor: (c: Context) => Connect) {
     await updateLocation(tx, parent.id, parent.changes);
     const ids = [];
     for (const c of children) ids.push(await insertLocation(tx, wh, c));
-    await audit(tx, 'location', loc.id, 'split', loc, children.map((c) => c.code));
+    await audit(tx, 'location', loc.id, 'split', loc, children.map((c) => c.code), me.email);
     return { codes: children.map((c) => c.code), ids };
   }));
 
-  app.post('/api/locations/merge', (c) => reply(c, async (tx) => {
+  app.post('/api/locations/merge', (c) => reply(c, 'manager', async (tx, me) => {
     const pair = await body<{ a: string; b: string }>(c);
     const [a, b] = await Promise.all([loadStoredLocation(tx, pair.a), loadStoredLocation(tx, pair.b)]);
     if (!a || !b) throw httpError(404, 'location not found');
     const { keep, absorbed } = siteEdit(() => mergeLocations(a, b));
     await updateLocation(tx, keep.id, keep.changes);
     await updateLocation(tx, absorbed.id, absorbed.changes);
-    await audit(tx, 'location', keep.id, 'merge', [a.code, b.code], keep.changes);
+    await audit(tx, 'location', keep.id, 'merge', [a.code, b.code], keep.changes, me.email);
     return { keptId: keep.id };
+  }));
+
+  // ───────────── the company's people (admin) ─────────────
+  app.get('/api/members', (c) => reply(c, 'admin', async (tx) => (await tx.query('SELECT * FROM company_members()')).rows));
+
+  // Add someone by email, or change their role (same call: the email is the key).
+  app.put('/api/members', (c) => reply(c, 'admin', async (tx, me) => {
+    const b = await body<{ email?: string; role?: string; displayName?: string }>(c);
+    const email = (b.email ?? '').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw httpError(400, 'อีเมลไม่ถูกต้อง');
+    if (!ROLES.includes(b.role as Role)) throw httpError(400, `role ต้องเป็น ${ROLES.join(' / ')}`);
+    const id = (await tx.query('SELECT set_company_member($1, $2, $3) AS id', [email, b.role, b.displayName ?? null])).rows[0].id;
+    await audit(tx, 'membership', id, 'set', null, { email, role: b.role }, me.email);
+    return { id };
+  }));
+
+  app.delete('/api/members/:userId', (c) => reply(c, 'admin', async (tx, me) => {
+    const id = c.req.param('userId');
+    if (!UUID_RE.test(id)) throw httpError(400, 'bad user id');
+    await tx.query('SELECT remove_company_member($1)', [id]);
+    await audit(tx, 'membership', id, 'remove', null, null, me.email);
+    return { ok: true };
+  }));
+
+  // ───────────── companies (platform admin) ─────────────
+  const platformAdmin = async (c: Context, work: (tx: Tx, login: Login) => Promise<unknown>) => {
+    const email = await identify(c);
+    return c.json(await withLogin(connectFor(c), email, undefined, (tx, login) => {
+      if (!login.isPlatformAdmin) throw httpError(403, 'ต้องเป็นผู้ดูแลแพลตฟอร์ม');
+      return work(tx, login);
+    }) as any);
+  };
+  app.get('/api/companies', (c) => platformAdmin(c, async (tx) => (await tx.query('SELECT * FROM all_companies()')).rows));
+  app.post('/api/companies', (c) => platformAdmin(c, async (tx) => {
+    const b = await body<{ code?: string; name?: string; adminEmail?: string }>(c);
+    const code = (b.code ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{2,20}$/.test(code)) throw httpError(400, 'รหัสบริษัท 2-20 ตัว (A-Z, 0-9, - _)');
+    if (!(b.name ?? '').trim()) throw httpError(400, 'ใส่ชื่อบริษัท');
+    const adminEmail = (b.adminEmail ?? '').trim().toLowerCase();
+    if (!EMAIL_RE.test(adminEmail)) throw httpError(400, 'อีเมลผู้ดูแลไม่ถูกต้อง');
+    return { id: (await tx.query('SELECT create_company($1, $2, $3) AS id', [code, b.name, adminEmail])).rows[0].id };
   }));
 
   return app;

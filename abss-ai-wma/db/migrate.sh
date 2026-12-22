@@ -3,6 +3,7 @@
 # Each file brings its own BEGIN/COMMIT; it is recorded in public.awm_schema_migrations only after it succeeds.
 #   DATABASE_URL=postgresql://… bash db/migrate.sh            schema only
 #   SEED_DEMO=1 DATABASE_URL=… bash db/migrate.sh             + pilot data, if the database has no tenants yet
+#   AWM_ADMIN_EMAILS='a@x.com' …                               + these people are platform admins (db/bootstrap-admins.sql)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${DATABASE_URL:?set DATABASE_URL}"
@@ -28,5 +29,8 @@ done
 if [ "${SEED_DEMO:-0}" = "1" ] && [ "$(psql_ -tA -c 'SELECT count(*) FROM awm.tenants')" = "0" ]; then
   echo "AWM: empty database, loading pilot data"
   node scripts/seed-demo.ts | psql_
+fi
+if [ -n "${AWM_ADMIN_EMAILS:-}" ]; then
+  psql_ -v emails="$AWM_ADMIN_EMAILS" -f db/bootstrap-admins.sql
 fi
 echo "AWM: database is up to date"
