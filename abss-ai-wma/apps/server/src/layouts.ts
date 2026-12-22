@@ -80,17 +80,36 @@ interface Report {
   canPublish: boolean;
 }
 
-/** What publishing this layout would do to the live cells, and what stands in the way. */
-async function review(tx: Tx, warehouse: any, layoutId: string, locked?: StoredLocation[]): Promise<{ report: Report; plan: RegenerationPlan | null }> {
+/** A layout's racks and floor areas in the shapes checkLayout() reads. */
+async function loadPlacement(tx: Tx, layoutId: string): Promise<{ placed: PlacedRack[]; areas: FloorArea[] }> {
   const rows = (await tx.query(
     `SELECT r.*, z.code AS zone_code, to_jsonb(t) AS template FROM racks r
        JOIN zones z ON z.id = r.zone_id JOIN rack_templates t ON t.id = r.template_id WHERE r.layout_id = $1`, [layoutId])).rows;
-  const placed: PlacedRack[] = rows.map((r) => ({ rack: toRack(r), template: toTemplate(r.template), zoneCode: r.zone_code }));
-  const areas: FloorArea[] = (await tx.query(
+  const placed = rows.map((r) => ({ rack: toRack(r), template: toTemplate(r.template), zoneCode: r.zone_code }));
+  const areas = (await tx.query(
     'SELECT a.*, z.code AS zone_code FROM floor_areas a LEFT JOIN zones z ON z.id = a.zone_id WHERE a.layout_id = $1', [layoutId])).rows
     .map((a) => ({ id: a.id, kind: a.kind, zoneCode: a.zone_code, posXMm: a.pos_x_mm, posYMm: a.pos_y_mm, widthMm: a.width_mm, lengthMm: a.length_mm }));
+  return { placed, areas };
+}
 
-  const issues = checkLayout({ widthMm: warehouse.width_mm, lengthMm: warehouse.length_mm }, placed, areas)
+const floorOf = (warehouse: any) => ({ widthMm: warehouse.width_mm, lengthMm: warehouse.length_mm });
+
+/** Names of what the published layout would have outside this warehouse's floor. */
+export async function outsideFloor(tx: Tx, warehouse: any): Promise<string[]> {
+  const published = (await tx.query("SELECT id FROM layouts WHERE warehouse_id = $1 AND status = 'published'", [warehouse.id])).rows[0];
+  if (!published) return [];
+  const { placed, areas } = await loadPlacement(tx, published.id);
+  const names = new Map([
+    ...placed.map(({ rack, zoneCode }) => [rack.id, `แถว ${zoneCode}-${String(rack.rowNo).padStart(2, '0')}`] as const),
+    ...areas.map((a) => [a.id, a.kind === 'zone' ? `เส้นโซน ${a.zoneCode}` : 'ทางเดิน'] as const),
+  ]);
+  return checkLayout(floorOf(warehouse), placed, areas).filter((i) => i.kind === 'outside').map((i) => names.get(i.ids[0])!);
+}
+
+/** What publishing this layout would do to the live cells, and what stands in the way. */
+async function review(tx: Tx, warehouse: any, layoutId: string, locked?: StoredLocation[]): Promise<{ report: Report; plan: RegenerationPlan | null }> {
+  const { placed, areas } = await loadPlacement(tx, layoutId);
+  const issues = checkLayout(floorOf(warehouse), placed, areas)
     .map((i) => ({ ...i, message: ISSUE_TH[i.kind] }));
   if (issues.some((i) => i.kind === 'same_bays' || i.kind === 'bay_range')) {
     return { report: { issues, changes: null, canPublish: false }, plan: null };

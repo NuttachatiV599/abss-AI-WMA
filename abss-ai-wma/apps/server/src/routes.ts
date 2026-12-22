@@ -9,6 +9,7 @@ import {
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, addZone } from './layouts.ts';
 import { createTemplate, deleteTemplate } from './templates.ts';
+import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -44,6 +45,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
+  [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
   [/zones_warehouse_id_code_key/, 'มีรหัสโซนนี้อยู่แล้ว'],
   [/(rack_templates|location_profiles)_tenant_id_code_key/, 'มีรหัสแบบช่องนี้อยู่แล้ว'],
   [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
@@ -96,8 +98,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     return c.json({ ...login, logoutUrl: LOGOUT_PATH });
   });
 
-  app.get('/api/warehouses', (c) => reply(c, 'viewer', async (tx) =>
-    (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm, track_handling_units FROM warehouses ORDER BY code')).rows));
+  app.get('/api/warehouses', (c) => reply(c, 'viewer', listWarehouses));
+  app.post('/api/warehouses', (c) => reply(c, 'manager', async (tx, me) => createWarehouse(tx, await body(c), me.email)));
+  app.put('/api/warehouses/:id', (c) => reply(c, 'manager', async (tx, me) => updateWarehouse(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.
   app.get('/api/warehouses/:id/scene', (c) => reply(c, 'viewer', async (tx) => {

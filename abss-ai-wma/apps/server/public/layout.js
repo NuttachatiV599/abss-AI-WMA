@@ -6,6 +6,7 @@
 // cells until "เผยแพร่ผัง".
 
 import { $, api, esc, fmt, gate, signIn, ROLES } from './common.js';
+import { chooseWarehouse, openForm, pageUrl, showSwitcher } from './warehouses.js';
 
 const SAVE_DELAY = 600;
 const RETRY_DELAY = 5000;
@@ -484,6 +485,7 @@ function renderPalette() {
       ${unused ? `<button class="card-remove" data-remove="${t.id}" aria-label="ลบแบบ ${esc(t.code)}" title="ลบแบบนี้ (ยังไม่ถูกใช้)">×</button>` : ''}</div>`;
   }).join('') || '<p class="muted">ยังไม่มี Template</p>';
   $('[data-draw="zone"]').disabled = noZone;
+  $('#no-zone').hidden = !noZone;
 }
 $('#racks').addEventListener('pointerdown', (ev) => {
   const card = ev.target.closest('.card-rack');
@@ -600,7 +602,7 @@ templateForm.addEventListener('submit', async (ev) => {
     state.templates.set(t.id, t);
     renderPalette();
     $('#template-dialog').close();
-    setMode({ kind: 'place', templateId: t.id }); // ready to place: the next click on the plan puts it there
+    if (state.zones.length > 0) setMode({ kind: 'place', templateId: t.id }); // ready to place: the next click on the plan puts it there
     document.querySelector(`[data-template="${t.id}"]`).scrollIntoView({ block: 'nearest' });
   } catch (e) { templateForm.querySelector('.msg').textContent = e.message; } finally { button.disabled = false; }
 });
@@ -767,7 +769,7 @@ $('#publish').addEventListener('click', async () => {
     action: async () => {
       const r = await api(`${base()}/publish`, { method: 'POST', body: JSON.stringify({ revision: state.revision }) });
       await load();
-      ask({ title: `เผยแพร่เวอร์ชัน ${r.version} แล้ว`, body: '<p><a href="/">ดูผังใหม่ในหน้า 3D</a></p>' });
+      ask({ title: `เผยแพร่เวอร์ชัน ${r.version} แล้ว`, body: `<p><a href="${pageUrl('/', state.warehouse)}">ดูผังใหม่ในหน้า 3D</a></p>` });
     },
   });
 });
@@ -792,11 +794,12 @@ async function boot() {
   if (!me) return;
   if (ROLES.indexOf(me.company.role) < ROLES.indexOf('manager')) return gate('วางผังไม่ได้', 'ต้องเป็นหัวหน้าคลังขึ้นไป', me);
   const warehouses = await api('/api/warehouses');
-  const wanted = new URLSearchParams(location.search).get('warehouse');
-  const warehouse = warehouses.find((w) => w.id === wanted) ?? warehouses[0];
-  if (!warehouse) return gate('ยังวางผังไม่ได้', 'บริษัทนี้ยังไม่มีคลังสินค้า', me);
+  const warehouse = chooseWarehouse(warehouses, me);
+  // Leaving saves first. A stale draft cannot be saved any more: beforeunload asks instead.
+  showSwitcher({ warehouses, current: warehouse, me, beforeLeave: async () => { if (!saver.stale) await saver.flush(); } });
+  if (!warehouse) return openForm();
   state.warehouse = warehouse;
-  $('#wh-name').textContent = `${warehouse.code} · ${warehouse.name} · ${fmt(warehouse.width_mm / 1000)} × ${fmt(warehouse.length_mm / 1000)} ม.`;
+  for (const a of document.querySelectorAll('[data-home]')) a.href = pageUrl('/', warehouse);
   await load();
   fit();
   new ResizeObserver(() => setView(state.view.x, state.view.y, state.view.w)).observe(svg);

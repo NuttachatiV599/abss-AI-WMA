@@ -4,26 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
-import { createApi } from '../../apps/server/src/routes.ts';
-import type { Tx } from '../../apps/server/src/db.ts';
-
-const DEMO = '00000000-0000-4000-8000-000000000001';
-const OTHER = '00000000-0000-4000-8000-000000000002';
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
-
-// Each request's own transaction becomes a savepoint inside one that never commits.
-const NESTED: Record<string, string> = {
-  BEGIN: 'SAVEPOINT request', COMMIT: 'RELEASE SAVEPOINT request', ROLLBACK: 'ROLLBACK TO SAVEPOINT request',
-};
-const tx = { query: (sql: string, params?: unknown[]) => db.query(NESTED[sql] ?? sql, params) } as unknown as Tx;
-const app = createApi(() => async () => ({ tx, release: async () => { await db.query('RESET ROLE'); } }), async (c) => c.req.header('x-dev-email') ?? '');
-
-async function call(method: string, path: string, body?: unknown, email = 'manager@test.local') {
-  const res = await app.request(path, { method, headers: { 'x-dev-email': email }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, body: await res.json() as any };
-}
-const sql = async (text: string, params: unknown[] = []) => (await db.query(text, params)).rows;
+import { DEMO, OTHER, addPeople, call, close, open, sql } from './api.ts';
 
 let wh = '';
 let url = '';
@@ -36,19 +17,13 @@ const copy = () => ({
 });
 
 before(async () => {
-  await db.connect();
-  await db.query('BEGIN');
-  await db.query('SET LOCAL search_path = awm, public');
-  for (const [email, role, tenant] of [['manager@test.local', 'manager', DEMO], ['operator@test.local', 'operator', DEMO], ['stranger@test.local', 'admin', OTHER]]) {
-    await db.query('WITH u AS (INSERT INTO users (email) VALUES ($1) RETURNING id) INSERT INTO memberships (tenant_id, user_id, role) SELECT $3, id, $2 FROM u', [email, role, tenant]);
-  }
-  // the owner is not a superuser on Neon either: it reads tenant tables through RLS like everyone else
-  await db.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO]);
-  await db.query("DELETE FROM layouts WHERE status = 'draft'");
+  await open();
+  await addPeople([['manager@test.local', 'manager', DEMO], ['operator@test.local', 'operator', DEMO], ['stranger@test.local', 'admin', OTHER]]);
+  await sql("DELETE FROM layouts WHERE status = 'draft'");
   wh = (await sql("SELECT id FROM warehouses WHERE code = 'BKK1'"))[0].id;
   url = `/api/warehouses/${wh}/layout`;
 });
-after(async () => { await db.query('ROLLBACK'); await db.end(); });
+after(close);
 
 test('only a manager of the company gets in', async () => {
   assert.equal((await call('GET', url, undefined, 'operator@test.local')).status, 403);

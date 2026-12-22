@@ -10,14 +10,14 @@
 </head>
 <body>
   <header class="bar">
-    <div class="brand"><a href="/" class="logo">AWM</a><span id="wh-name" class="muted">กำลังโหลด…</span></div>
+    <div class="brand"><a href="/" class="logo" data-home>AWM</a><div id="warehouse" class="warehouse muted">กำลังโหลด…</div></div>
     <span id="status" class="chip" role="status"></span>
     <div class="tools">
       <button id="undo" class="ghost" title="Ctrl+Z" disabled>เลิกทำ</button>
       <button id="redo" class="ghost" title="Ctrl+Shift+Z" disabled>ทำซ้ำ</button>
       <button id="discard" class="ghost" disabled>ทิ้งร่าง</button>
       <button id="publish" disabled>เผยแพร่ผัง</button>
-      <a href="/" class="button ghost">กลับไปหน้า 3D</a>
+      <a href="/" class="button ghost" data-home>กลับไปหน้า 3D</a>
     </div>
   </header>
 
@@ -32,6 +32,7 @@
       </div>
       <label class="field">โซนของสิ่งที่วางใหม่ <select id="zone"></select></label>
       <button id="add-zone" class="ghost small-btn">เพิ่มโซนใหม่</button>
+      <p id="no-zone" class="hint" hidden>เริ่มจากเพิ่มโซนแรกก่อน เช่น A = ชั้นวางพาเลท แล้วจึงวางโครงและวาดเส้นโซนได้</p>
       <h3>โครงเก็บของ</h3>
       <p class="muted small">ลากไปวางบนผัง หรือคลิกแล้วคลิกตำแหน่งบนผัง</p>
       <div id="racks"></div>

@@ -15,7 +15,7 @@
 </head>
 <body>
   <header class="bar">
-    <div class="brand"><span class="logo">AWM</span><span id="wh-name" class="muted">กำลังโหลด…</span></div>
+    <div class="brand"><span class="logo">AWM</span><div id="warehouse" class="warehouse muted">กำลังโหลด…</div></div>
     <form id="search" class="search" autocomplete="off">
       <input id="q" type="search" placeholder="ค้นหา SKU, ชื่อสินค้า, Lot หรือรหัส Location เช่น F1-02-03" aria-label="ค้นหา">
       <button type="submit">X-Ray</button>
@@ -43,6 +43,7 @@
         <a id="edit-layout" class="button ghost need-manager" hidden>วางผัง 2D</a>
       </div>
       <div id="tip" class="tip" hidden></div>
+      <div id="empty" class="next-step" hidden></div>
     </section>
 
     <aside class="panel">
