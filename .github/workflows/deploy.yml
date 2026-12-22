@@ -5,12 +5,14 @@
 #   CLOUDFLARE_ACCOUNT_ID  Cloudflare account id
 #   DATABASE_URL           Neon direct connection string (not the -pooler host)
 # Variables (same page → Variables):
-#   ACCESS_TEAM_DOMAIN     Zero Trust team name, e.g. "abss" (from abss.cloudflareaccess.com)        required
-#   ACCESS_AUD             Application Audience (AUD) tag of the Access application on the Worker    required
-#   AWM_ADMIN_EMAILS       comma-separated emails that are always platform admins (and admins of DEMO)  required
-#                          (may be a secret instead, to keep the emails out of sight)
+#   ACCESS_TEAM_DOMAIN     Zero Trust team name (aivisah.cloudflareaccess.com → "aivisah"); default below
+#   ACCESS_AUD             Application Audience (AUD) tag of the Access application on the Worker; default below
+# Secret (required):
+#   AWM_ADMIN_EMAILS       comma-separated emails that are always platform admins (and admins of DEMO).
+#                          A secret, not a variable: this repo is public, and variables show in the run logs.
+# The two Access values are not secret (the AUD tag is in every login URL), so they live here as defaults.
 #   SEED_DEMO              "1" (default) loads the pilot warehouse into an empty database; "0" leaves it empty
-# Without the three required variables the deploy is skipped, so the live site never runs without login.
+# Without them the deploy is skipped, so the live site never runs without login.
 
 name: Test and deploy
 
@@ -61,9 +63,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       SEED_DEMO: ${{ vars.SEED_DEMO || '1' }}
-      ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-      ACCESS_AUD: ${{ vars.ACCESS_AUD }}
-      AWM_ADMIN_EMAILS: ${{ secrets.AWM_ADMIN_EMAILS || vars.AWM_ADMIN_EMAILS }}
+      ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN || 'aivisah' }}
+      ACCESS_AUD: ${{ vars.ACCESS_AUD || 'cbd57298e72f1542384f392159dfd8916ef8d78c379e951fa0af89b43ce29023' }}
+      AWM_ADMIN_EMAILS: ${{ secrets.AWM_ADMIN_EMAILS }}
     steps:
       - name: Check secrets
         id: secrets

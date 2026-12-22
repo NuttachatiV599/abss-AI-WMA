@@ -33,11 +33,10 @@ tests → `db/migrate.sh` (new migrations only) → `scripts/cloudflare-hyperdri
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions secret |
 | `DATABASE_URL` (Neon **direct** connection string) | GitHub Actions secret |
 | Cloudflare Access on the Worker | Cloudflare dashboard → Workers & Pages → awm → Access |
-| `ACCESS_TEAM_DOMAIN` (Zero Trust team name, e.g. `abss`) | GitHub Actions variable |
-| `ACCESS_AUD` (Access application → Additional settings → Application Audience (AUD) Tag) | GitHub Actions variable |
-| `AWM_ADMIN_EMAILS` (comma-separated: who is always a platform admin) | GitHub Actions variable or secret |
+| `AWM_ADMIN_EMAILS` (comma-separated: who is always a platform admin) | GitHub Actions **secret** (the repo is public; variables show in logs) |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (Zero Trust team name; Access app → Application Audience (AUD) Tag) | defaults in `deploy.yml`; a GitHub variable of the same name overrides |
 
-Without the last three, the deploy is skipped: the live site never runs without login.
+Without `AWM_ADMIN_EMAILS`, the deploy is skipped: the live site never runs without login.
 
 Hyperdrive query caching is kept **off** on purpose: the tenant is set with `set_config()`, so two companies
 send identical SELECT text, and a cached answer would cross tenants.
