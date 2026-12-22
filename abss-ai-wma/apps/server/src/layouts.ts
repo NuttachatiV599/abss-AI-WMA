@@ -10,6 +10,7 @@ import { httpError } from './errors.ts';
 import {
   applyPlan, audit, insertRows, loadProfiles, loadWarehouseLocations, lockStoredLocations, lockStructure, toRack, toTemplate,
 } from './rows.ts';
+import { listTemplates } from './templates.ts';
 
 const MAX_RACKS = 500;
 const MAX_AREAS = 300;
@@ -46,11 +47,11 @@ export async function loadEditor(tx: Tx, warehouseId: string) {
   const draft = layouts.find((l) => l.status === 'draft') ?? null;
   const published = layouts.find((l) => l.status === 'published') ?? null;
   const source = draft ?? published;
-  const templates = (await tx.query('SELECT * FROM rack_templates ORDER BY code')).rows
-    .map((r) => ({ ...toTemplate(r), name: r.name as string }));
+  const templates = await listTemplates(tx);
+  const uoms = (await tx.query('SELECT base_uom AS uom FROM products UNION SELECT uom FROM product_uoms ORDER BY uom')).rows.map((r) => r.uom);
   const zones = (await tx.query('SELECT id, code, name, zone_type FROM zones WHERE warehouse_id = $1 ORDER BY code', [warehouseId])).rows;
   const { racks, areas } = source ? await loadDocument(tx, source.id) : { racks: [], areas: [] };
-  return { warehouse, zones, templates, draft, published, racks, areas, check: draft ? (await review(tx, warehouse, draft.id)).report : null };
+  return { warehouse, zones, templates, uoms, draft, published, racks, areas, check: draft ? (await review(tx, warehouse, draft.id)).report : null };
 }
 
 async function loadWarehouse(tx: Tx, id: string) {

@@ -8,6 +8,7 @@ import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, addZone } from './layouts.ts';
+import { createTemplate, deleteTemplate } from './templates.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -44,6 +45,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
   [/zones_warehouse_id_code_key/, 'มีรหัสโซนนี้อยู่แล้ว'],
+  [/(rack_templates|location_profiles)_tenant_id_code_key/, 'มีรหัสแบบช่องนี้อยู่แล้ว'],
   [/locations_live_code/, 'มีรหัส Location นี้อยู่แล้ว'],
   [/^last admin of the company/, 'ต้องมีผู้ดูแลระบบอย่างน้อย 1 คนในบริษัท'],
   [/tenants_code_key/, 'มีรหัสบริษัทนี้อยู่แล้ว'],
@@ -197,6 +199,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       `SELECT t.*, (SELECT count(*) FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
                      WHERE r.template_id = t.id)::int AS rack_count
          FROM rack_templates t ORDER BY t.code`)).rows));
+
+  app.post('/api/templates', (c) => reply(c, 'manager', async (tx, me) => createTemplate(tx, await body(c), me.email)));
+  app.delete('/api/templates/:id', (c) => reply(c, 'manager', (tx, me) => deleteTemplate(tx, uuidParam(c, 'id'), me.email)));
 
   // Template edits apply at once (พี่ต้อย's decision): every placed rack regenerates in the same transaction,
   // unless a cell holding stock would disappear — then nothing changes and the conflicts come back.

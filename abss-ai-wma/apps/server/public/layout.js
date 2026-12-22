@@ -13,7 +13,7 @@ const MIN_AREA = 200;
 const HISTORY = 100;
 
 const state = {
-  warehouse: null, zones: [], templates: new Map(),
+  warehouse: null, zones: [], templates: new Map(), uoms: [],
   draft: null, published: null, revision: null, check: null,
   doc: { racks: [], areas: [] }, past: [], future: [],
   selected: null,
@@ -99,6 +99,7 @@ function travel(from, to) {
 }
 function changed() {
   saver.touch();
+  renderPalette();
   render();
 }
 const change = (item) => commit(replaceItem(state.doc, item));
@@ -357,7 +358,10 @@ svg.addEventListener('pointerdown', (ev) => {
 window.addEventListener('pointermove', (ev) => {
   if (!state.warehouse) return;
   const p = pointAt(ev);
-  showCursor(ev, p);
+  follow(ev, p);
+  showCursor(ev, p); // last, so it reads where things are now
+});
+function follow(ev, p) {
   if (state.mode.kind === 'place') {
     state.ghost = overBoard(ev) ? newRack(state.mode.templateId, p) : null;
     return renderPlan();
@@ -384,7 +388,7 @@ window.addEventListener('pointermove', (ev) => {
     d.preview = replaceItem(state.doc, { ...d.item, ...cornerBox({ x: b.x + (1 - i) * b.w, y: b.y + (1 - j) * b.h }, { x: toGrid(p.x), y: toGrid(p.y) }) });
   }
   renderPlan();
-});
+}
 
 window.addEventListener('pointerup', (ev) => {
   if (state.mode.kind === 'place') {
@@ -473,9 +477,11 @@ function renderPalette() {
     const { w, d } = templateSize(t);
     let x = 0;
     const lines = t.bayWidthsMm.slice(0, -1).map((bw) => { x += bw; return `<line class="rack-bay" x1="${x}" x2="${x}" y1="0" y2="${d}" vector-effect="non-scaling-stroke"/>`; });
-    return `<button class="card-rack" data-template="${t.id}" ${noZone ? 'disabled' : ''}>
+    const unused = t.deletable && !state.doc.racks.some((r) => r.templateId === t.id);
+    return `<div class="card-slot"><button class="card-rack" data-template="${t.id}" ${noZone ? 'disabled' : ''}>
       <b>${esc(t.code)}</b><span class="muted small">${fmt(w / 1000)} × ${fmt(d / 1000)} ม. · ${t.levels} ชั้น · ${cellCount(t)} ช่อง</span>
-      <svg viewBox="0 0 ${w} ${d}"><rect class="rack-shape" width="${w}" height="${d}" vector-effect="non-scaling-stroke"/>${lines.join('')}</svg></button>`;
+      <svg viewBox="0 0 ${w} ${d}"><rect class="rack-shape" width="${w}" height="${d}" vector-effect="non-scaling-stroke"/>${lines.join('')}</svg></button>
+      ${unused ? `<button class="card-remove" data-remove="${t.id}" aria-label="ลบแบบ ${esc(t.code)}" title="ลบแบบนี้ (ยังไม่ถูกใช้)">×</button>` : ''}</div>`;
   }).join('') || '<p class="muted">ยังไม่มี Template</p>';
   $('[data-draw="zone"]').disabled = noZone;
 }
@@ -513,6 +519,109 @@ $('#zone-form').addEventListener('submit', async (ev) => {
     render();
   } catch (e) { $('#zone-form .msg').textContent = e.message; }
 });
+// ───────────────────────── new template ─────────────────────────
+const templateForm = $('#template-form');
+$('#add-template').addEventListener('click', () => {
+  templateForm.reset();
+  templateForm.querySelector('.msg').textContent = '';
+  $('#uoms').innerHTML = state.uoms.map((u) => `<option value="${esc(u)}">`).join('');
+  syncTemplateForm();
+  $('#template-dialog').showModal();
+  templateForm.code.focus();
+});
+
+const wholeNumbers = (text) => text.split(/[\s,]+/).filter(Boolean).map(Number);
+/** The form as the API wants it. A floor stack always has one level. */
+function readTemplate() {
+  const f = templateForm;
+  const floor = f.rackType.value === 'floor_bulk';
+  const uneven = f.uneven.checked;
+  const optional = (input) => (input.value === '' ? null : Number(input.value));
+  const same = (n, size) => Array(clamp(Math.floor(Number(n.value)) || 1, 1, 99)).fill(Number(size.value));
+  return {
+    rackType: f.rackType.value, code: f.code.value, name: f.name.value,
+    bayWidthsMm: uneven ? wholeNumbers(f.bayWidths.value) : same(f.bays, f.bayWidth),
+    levelHeightsMm: floor ? [Number(f.levelHeight.value)] : uneven ? wholeNumbers(f.levelHeights.value) : same(f.levels, f.levelHeight),
+    depthMm: Number(f.depth.value), capacityQty: Number(f.capacityQty.value), capacityUom: f.capacityUom.value,
+    maxStackLayers: floor ? optional(f.maxStackLayers) : null, maxWeightKg: floor ? null : optional(f.maxWeightKg),
+  };
+}
+
+function syncTemplateForm(ev) {
+  const f = templateForm;
+  const floor = f.rackType.value === 'floor_bulk';
+  if (ev?.target === f.uneven && f.uneven.checked) {
+    // start the lists from the even sizes, so only the odd one out needs typing
+    f.uneven.checked = false;
+    const t = readTemplate();
+    f.uneven.checked = true;
+    f.bayWidths.value = t.bayWidthsMm.join(', ');
+    f.levelHeights.value = t.levelHeightsMm.join(', ');
+  }
+  const uneven = f.uneven.checked;
+  const show = (input, on) => { input.closest('label').hidden = !on; input.disabled = !on; };
+  for (const input of [f.bays, f.bayWidth]) show(input, !uneven);
+  show(f.levels, !floor && !uneven);
+  show(f.levelHeight, floor || !uneven);
+  show(f.bayWidths, uneven);
+  show(f.levelHeights, uneven && !floor);
+  show(f.maxStackLayers, floor);
+  show(f.maxWeightKg, !floor);
+  $('#height-label').textContent = floor ? 'กองสูงสุด (มม.)' : 'สูงต่อชั้น (มม.)';
+  previewTemplate();
+}
+
+function previewTemplate() {
+  const t = readTemplate();
+  const valid = [...t.bayWidthsMm, ...t.levelHeightsMm, t.depthMm].every((n) => Number.isInteger(n) && n > 0);
+  if (!valid || !t.bayWidthsMm.length || !t.levelHeightsMm.length) { $('#template-preview').innerHTML = '<p class="muted small">ใส่ขนาดให้ครบเพื่อดูตัวอย่าง</p>'; return; }
+  const w = sum(t.bayWidthsMm), h = sum(t.levelHeightsMm);
+  const cells = t.bayWidthsMm.length * t.levelHeightsMm.length;
+  // one drawing per side, each filling its own frame
+  const side = (title, rows, height) => {
+    let y = height;
+    const boxes = rows.map((rh) => {
+      y -= rh;
+      let x = 0;
+      return t.bayWidthsMm.map((bw) => { x += bw; return `<rect class="rack-shape" x="${x - bw}" y="${y}" width="${bw}" height="${rh}" vector-effect="non-scaling-stroke"/>`; }).join('');
+    });
+    return `<figure><svg viewBox="0 0 ${w} ${height}" preserveAspectRatio="xMidYMax meet">${boxes.join('')}</svg><figcaption>${title}</figcaption></figure>`;
+  };
+  $('#template-preview').innerHTML = `${side('มุมบน', [t.depthMm], t.depthMm)}${side('ด้านหน้า', t.levelHeightsMm, h)}
+    <p class="small">รวม ${fmt(w / 1000)} × ${fmt(t.depthMm / 1000)} ม. สูง ${fmt(h / 1000)} ม. · ${fmt(cells)} ช่อง${t.capacityQty > 0 && t.capacityUom ? ` · เก็บได้ ${fmt(cells * t.capacityQty)} ${esc(t.capacityUom.toUpperCase())}` : ''}</p>`;
+}
+templateForm.addEventListener('input', syncTemplateForm);
+templateForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const button = templateForm.querySelector('.dialog-actions button:last-child');
+  button.disabled = true;
+  try {
+    const t = await api('/api/templates', { method: 'POST', body: JSON.stringify(readTemplate()) });
+    state.templates.set(t.id, t);
+    renderPalette();
+    $('#template-dialog').close();
+    setMode({ kind: 'place', templateId: t.id }); // ready to place: the next click on the plan puts it there
+    document.querySelector(`[data-template="${t.id}"]`).scrollIntoView({ block: 'nearest' });
+  } catch (e) { templateForm.querySelector('.msg').textContent = e.message; } finally { button.disabled = false; }
+});
+$('#racks').addEventListener('click', (ev) => {
+  const t = state.templates.get(ev.target.dataset.remove);
+  if (!t) return;
+  ask({
+    title: `ลบแบบ ${t.code}?`, body: '<p>แบบนี้ยังไม่ถูกใช้ในผังใด</p>', ok: 'ลบแบบ',
+    action: async () => {
+      await api(`/api/templates/${t.id}`, { method: 'DELETE' });
+      state.templates.delete(t.id);
+      // undo must not bring back a rack whose template is gone
+      state.past = []; state.future = [];
+      setMode({ kind: 'select' });
+      renderPalette();
+      render();
+      $('#confirm').close();
+    },
+  });
+});
+
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
 
 // ───────────────────────── right panel ─────────────────────────
@@ -669,7 +778,7 @@ async function load() {
   saver.reset();
   const fresh = data.draft ? (i) => i : (i) => ({ ...i, id: crypto.randomUUID() }); // a draft is a copy, never the live rows
   Object.assign(state, {
-    warehouse: data.warehouse, zones: data.zones, templates: new Map(data.templates.map((t) => [t.id, t])),
+    warehouse: data.warehouse, zones: data.zones, uoms: data.uoms, templates: new Map(data.templates.map((t) => [t.id, t])),
     draft: data.draft, published: data.published, revision: data.draft?.revision ?? null, check: data.check,
     doc: { racks: data.racks.map(fresh), areas: data.areas.map(fresh) }, past: [], future: [], selected: null, drag: null,
   });

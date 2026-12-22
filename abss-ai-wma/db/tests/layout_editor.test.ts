@@ -143,3 +143,37 @@ test('bad input and unknown zones are refused', async () => {
   assert.equal((await call('PUT', `${url}/draft`, { ...doc, areas: [{ id: 'x', kind: 'zone' }] })).status, 400);
   assert.equal((await call('DELETE', `${url}/draft`)).status, 200);
 });
+
+test('a template made on site: created with its capacity, placed, published, then no longer deletable', async () => {
+  const input = {
+    code: 'floor-4x', rackType: 'floor_bulk', bayWidthsMm: [1200, 1200, 900], levelHeightsMm: [1400], depthMm: 1000,
+    capacityQty: 80, capacityUom: 'can', maxStackLayers: 4,
+  };
+  assert.equal((await call('POST', '/api/templates', input, 'operator@test.local')).status, 403);
+  const made = await call('POST', '/api/templates', input);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.deepEqual([made.body.code, made.body.bays, made.body.levels, made.body.deletable], ['FLOOR-4X', 3, 1, true]);
+  assert.match((await call('POST', '/api/templates', input)).body.error, /มีรหัสแบบช่องนี้อยู่แล้ว/);
+
+  const start = (await call('GET', url)).body;
+  assert.ok(start.uoms.includes('CAN'));
+  const racks = start.racks.map((r: any) => ({ ...r, id: randomUUID() }));
+  const zone = start.zones.find((z: any) => z.code === 'F1');
+  racks.push({ id: randomUUID(), zoneId: zone.id, templateId: made.body.id, rowNo: 9, bayStart: 1, posXMm: 20_000, posYMm: 2000, posZMm: 0, rotationDeg: 0 });
+  const saved = await call('PUT', `${url}/draft`, { revision: null, racks, areas: [] });
+  assert.equal((await call('DELETE', `/api/templates/${made.body.id}`)).status, 409, 'used by the draft');
+  assert.equal((await call('POST', `${url}/publish`, { revision: saved.body.revision })).status, 200, JSON.stringify(saved.body));
+  const cells = await sql("SELECT code, width_mm, capacity_qty::int AS qty, capacity_uom FROM locations WHERE code LIKE 'F1-09-%' ORDER BY code");
+  assert.deepEqual(cells.map((c) => [c.code, c.width_mm, c.qty, c.capacity_uom]),
+    [['F1-09-01', 1200, 80, 'CAN'], ['F1-09-02', 1200, 80, 'CAN'], ['F1-09-03', 900, 80, 'CAN']]);
+});
+
+test('an unused template can be deleted, and its code used again; bad sizes are refused', async () => {
+  const input = { code: 'SHELF-1', rackType: 'shelving', bayWidthsMm: [900], levelHeightsMm: [400, 400], depthMm: 450, capacityQty: 40, capacityUom: 'PCS' };
+  const made = await call('POST', '/api/templates', input);
+  assert.equal((await call('DELETE', `/api/templates/${made.body.id}`)).status, 200);
+  assert.equal((await call('POST', '/api/templates', input)).status, 200);
+  for (const bad of [{ bayWidthsMm: [] }, { bayWidthsMm: [0] }, { depthMm: 1.5 }, { capacityQty: 0 }, { capacityUom: '' }, { rackType: 'toString' }, { rackType: 'floor_bulk' }, { code: 'ก' }]) {
+    assert.equal((await call('POST', '/api/templates', { ...input, code: 'SHELF-2', ...bad })).status, 400, JSON.stringify(bad));
+  }
+});

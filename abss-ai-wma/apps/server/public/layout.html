@@ -35,6 +35,7 @@
       <h3>โครงเก็บของ</h3>
       <p class="muted small">ลากไปวางบนผัง หรือคลิกแล้วคลิกตำแหน่งบนผัง</p>
       <div id="racks"></div>
+      <button id="add-template" class="ghost">+ เพิ่มแบบช่อง</button>
     </aside>
 
     <section id="board">
@@ -71,6 +72,44 @@
       <label>ชื่อโซน <input name="name" required maxlength="80" placeholder="ชั้นวางพาเลท 2"></label>
       <p class="msg err" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="ghost" data-close>ยกเลิก</button><button>เพิ่มโซน</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="template-dialog" class="wide">
+    <form method="dialog" class="form" id="template-form">
+      <h2>เพิ่มแบบช่อง</h2>
+      <div class="kinds" role="radiogroup" aria-label="ประเภท">
+        <label><input type="radio" name="rackType" value="floor_bulk" checked> กองพื้น</label>
+        <label><input type="radio" name="rackType" value="selective"> ชั้นวางพาเลท</label>
+        <label><input type="radio" name="rackType" value="shelving"> ชั้นวางสินค้า</label>
+      </div>
+      <div class="row">
+        <label>รหัสแบบ <input name="code" required minlength="2" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9\-]+" title="ใช้ A-Z, 0-9 และขีดกลาง" placeholder="FLOOR-4B"></label>
+        <label>ชื่อ (ไม่บังคับ) <input name="name" maxlength="120" placeholder="ลานกองหน้าประตู 2"></label>
+      </div>
+      <div class="row three" data-even>
+        <label>จำนวนช่องในแถว <input name="bays" type="number" min="1" max="99" value="3" required></label>
+        <label>กว้างต่อช่อง (มม.) <input name="bayWidth" type="number" min="1" max="100000" value="1200" required></label>
+        <label>ลึก (มม.) <input name="depth" type="number" min="1" max="100000" value="1200" required></label>
+      </div>
+      <div class="row three" data-even>
+        <label data-rack>จำนวนชั้น <input name="levels" type="number" min="1" max="20" value="4" required></label>
+        <label><span id="height-label"></span> <input name="levelHeight" type="number" min="1" max="100000" value="1500" required></label>
+      </div>
+      <label class="check"><input type="checkbox" name="uneven"> ขนาดแต่ละช่องไม่เท่ากัน</label>
+      <div class="row" data-uneven>
+        <label>กว้างทีละช่อง (มม.) <input name="bayWidths" placeholder="1200, 1200, 900"></label>
+        <label data-rack>สูงทีละชั้น จากล่างขึ้นบน (มม.) <input name="levelHeights" placeholder="1800, 1500, 1500"></label>
+      </div>
+      <div class="row three">
+        <label>ความจุต่อช่อง <input name="capacityQty" type="number" min="0.001" step="any" value="1" required></label>
+        <label>หน่วย <input name="capacityUom" list="uoms" required maxlength="12" pattern="[A-Za-z0-9]+" title="ใช้ A-Z และ 0-9"><datalist id="uoms"></datalist></label>
+        <label data-floor>ซ้อนได้กี่ชั้น <input name="maxStackLayers" type="number" min="1" max="99" placeholder="ไม่บังคับ"></label>
+        <label data-rack>รับน้ำหนัก (กก./ช่อง) <input name="maxWeightKg" type="number" min="0.001" step="any" placeholder="ไม่บังคับ"></label>
+      </div>
+      <div id="template-preview" class="preview"></div>
+      <p class="msg err" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="ghost" data-close>ยกเลิก</button><button>สร้างแบบช่อง</button></div>
     </form>
   </dialog>
 
