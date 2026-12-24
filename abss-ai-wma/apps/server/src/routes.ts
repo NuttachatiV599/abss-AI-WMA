@@ -7,8 +7,9 @@ import { withLogin, atLeast, ROLES, type Connect, type Tx, type Role, type Login
 import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
-import { loadEditor, saveDraft, discardDraft, publishDraft, addZone } from './layouts.ts';
-import { createTemplate, deleteTemplate } from './templates.ts';
+import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
+import { emptyCells, type CellMove } from './stock.ts';
+import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { httpError } from './errors.ts';
@@ -120,7 +121,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          FROM floor_areas a JOIN layouts l ON l.id = a.layout_id AND l.status = 'published'
          LEFT JOIN zones z ON z.id = a.zone_id WHERE l.warehouse_id = $1`, [wh.id])).rows;
     const locations = (await tx.query(
-      `SELECT l.id, l.code, l.rack_id, l.status, l.local_x_mm, l.local_y_mm, l.local_z_mm, l.width_mm, l.depth_mm, l.height_mm,
+      `SELECT l.id, l.code, l.rack_id, l.status, l.zone_code, l.row_no, l.bay_no, l.level_no, l.local_x_mm, l.local_y_mm, l.local_z_mm, l.width_mm, l.depth_mm, l.height_mm,
               l.capacity_qty, l.capacity_uom, l.max_stack_layers, l.is_customized, o.occupancy, o.qty_in_capacity_uom, o.sku_count
          FROM locations l JOIN v_location_occupancy o ON o.location_id = l.id
         WHERE l.warehouse_id = $1 AND l.status NOT IN ('retired', 'split', 'merged') ORDER BY l.pick_sequence NULLS LAST, l.code`, [wh.id])).rows;
@@ -205,6 +206,10 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     return { id };
   }));
 
+  // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
+  app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>
+    emptyCells(tx, uuidParam(c, 'id'), (await body<{ moves?: CellMove[] }>(c)).moves, me.email)));
+
   app.get('/api/templates', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query(
       `SELECT t.*, (SELECT count(*) FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
@@ -221,18 +226,27 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [c.req.param('id')])).rows[0];
       if (!before) throw httpError(404, 'template not found');
       if (before.tenant_id === null) throw httpError(403, 'built-in templates are read-only: copy it first');
-      const b = await body<{ bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number; positionsPerCell?: number }>(c);
+      const b = await body<{ bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number; positionsPerCell?: number; rows?: number; rowGapMm?: number }>(c);
       const template = toTemplate(before);
       if (b.bayWidthsMm) { template.bayWidthsMm = b.bayWidthsMm; template.bays = b.bayWidthsMm.length; }
       if (b.levelHeightsMm) { template.levelHeightsMm = b.levelHeightsMm; template.levels = b.levelHeightsMm.length; }
       if (b.depthMm) template.depthMm = b.depthMm;
       if (b.positionsPerCell) template.positionsPerCell = b.positionsPerCell;
+      template.rows = b.rows ?? template.rows;
+      template.rowGapMm = b.rowGapMm ?? template.rowGapMm;
+      assertRows(template.rackType, template.rows, template.rowGapMm);
       try { assertTemplate(template); } catch (e) { throw httpError(400, (e as Error).message); }
 
+      const knownErrors = await publishedErrors(tx, template.id);
       await tx.query(
         `UPDATE rack_templates SET bays = $2, levels = $3, bay_widths_mm = $4, level_heights_mm = $5, depth_mm = $6,
-                positions_per_cell = $7, version = version + 1 WHERE id = $1`,
-        [template.id, template.bays, template.levels, template.bayWidthsMm, template.levelHeightsMm, template.depthMm, template.positionsPerCell]);
+                positions_per_cell = $7, rows = $8, row_gap_mm = $9, version = version + 1 WHERE id = $1`,
+        [template.id, template.bays, template.levels, template.bayWidthsMm, template.levelHeightsMm, template.depthMm, template.positionsPerCell, template.rows, template.rowGapMm]);
+      // A block that grows a row may run into its neighbour, or take its row number: say where, change nothing.
+      const newErrors = [...await publishedErrors(tx, template.id)].filter(([key]) => !knownErrors.has(key)).map(([, text]) => text);
+      if (newErrors.length > 0) {
+        throw httpError(409, `ขนาดใหม่ใช้กับผังที่เผยแพร่อยู่ไม่ได้ ${newErrors.slice(0, 3).join(' · ')}${newErrors.length > 3 ? ` และอีก ${newErrors.length - 3} จุด` : ''} ขยับโครงในหน้าวางผัง 2D ก่อน`);
+      }
 
       const racks = (await tx.query(
         `SELECT r.*, z.code AS zone_code, l.warehouse_id FROM racks r JOIN zones z ON z.id = r.zone_id

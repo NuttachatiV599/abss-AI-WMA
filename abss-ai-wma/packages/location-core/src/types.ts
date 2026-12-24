@@ -38,16 +38,27 @@ export interface RackTemplate {
   rackType: RackType;
   bays: number;
   levels: number;
+  /** Rows one behind the other, each with the next row number. More than 1 only on the floor (floor_bulk). */
+  rows: number;
+  /** Walkway between two rows. */
+  rowGapMm: number;
   positionsPerCell: number;
   bayWidthsMm: number[];
   levelHeightsMm: number[];
+  /** Depth of one row. */
   depthMm: number;
   defaultProfileId: string;
   cellOverrides: CellOverride[];
   locationCodePattern: string;
 }
 
-/** Table racks: one rack row placed on the floor plan. */
+/** Cells as "row.bay.level" within the template: all but these, or only these. */
+export interface CellFilter {
+  mode: 'except' | 'only';
+  cells: string[];
+}
+
+/** Table racks: one rack placed on the floor plan. A template of several rows takes rowNo, rowNo + 1, … */
 export interface Rack {
   id: string;
   rowNo: number;
@@ -56,6 +67,8 @@ export interface Rack {
   posYMm: number;
   posZMm: number;
   rotationDeg: number;
+  /** Null or missing: every cell of the template. */
+  cellFilter?: CellFilter | null;
 }
 
 /** A location the generator wants to exist. */

@@ -3,7 +3,7 @@
 
 import {
   checkLayout, generateLocations, isValidZone, movedLocations, planRegeneration,
-  type FloorArea, type LayoutIssue, type LayoutIssueKind, type PlacedRack, type RegenerationPlan, type StoredLocation,
+  type CellFilter, type FloorArea, type LayoutIssue, type LayoutIssueKind, type PlacedRack, type RegenerationPlan, type StoredLocation,
 } from '../../../packages/location-core/src/index.ts';
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
@@ -22,7 +22,7 @@ const ISSUE_TH: Record<LayoutIssueKind, string> = {
   outside: 'อยู่นอกพื้นที่คลัง',
   overlap: 'วางทับกัน',
   same_bays: 'ใช้โซน แถว และเลขช่องซ้ำกัน รหัส Location จะชนกัน',
-  bay_range: 'เลขช่องเกิน 99',
+  bay_range: 'เลขแถวหรือเลขช่องเกิน 99',
   on_aisle: 'ขวางทางเดิน',
   off_zone: 'อยู่นอกเส้นโซนของตัวเอง',
 };
@@ -34,7 +34,7 @@ interface DraftInput {
   racks?: RackInput[];
   areas?: AreaInput[];
 }
-interface RackInput { id: string; zoneId: string; templateId: string; rowNo: number; bayStart: number; posXMm: number; posYMm: number; posZMm: number; rotationDeg: number }
+interface RackInput { id: string; zoneId: string; templateId: string; rowNo: number; bayStart: number; posXMm: number; posYMm: number; posZMm: number; rotationDeg: number; cellFilter?: CellFilter | null }
 interface AreaInput { id: string; kind: 'zone' | 'aisle'; zoneId: string | null; name: string; posXMm: number; posYMm: number; widthMm: number; lengthMm: number }
 
 // ───────────────────────── read ─────────────────────────
@@ -51,7 +51,15 @@ export async function loadEditor(tx: Tx, warehouseId: string) {
   const uoms = (await tx.query('SELECT base_uom AS uom FROM products UNION SELECT uom FROM product_uoms ORDER BY uom')).rows.map((r) => r.uom);
   const zones = (await tx.query('SELECT id, code, name, zone_type FROM zones WHERE warehouse_id = $1 ORDER BY code', [warehouseId])).rows;
   const { racks, areas } = source ? await loadDocument(tx, source.id) : { racks: [], areas: [] };
-  return { warehouse, zones, templates, uoms, draft, published, racks, areas, check: draft ? (await review(tx, warehouse, draft.id)).report : null };
+  return { warehouse, zones, templates, uoms, draft, published, racks, areas, stock: await stockByCell(tx, warehouseId), check: draft ? (await review(tx, warehouse, draft.id)).report : null };
+}
+
+/** Cells that hold goods, by the numbers a plan gives them; what sits in a split cell counts for the whole cell. */
+async function stockByCell(tx: Tx, warehouseId: string) {
+  return (await tx.query(
+    `SELECT l.zone_code AS zone, l.row_no AS row, l.bay_no AS bay, l.level_no AS level, sum(i.qty) AS qty
+       FROM inventory i JOIN locations l ON l.id = i.location_id
+      WHERE l.warehouse_id = $1 AND i.qty > 0 GROUP BY 1, 2, 3, 4`, [warehouseId])).rows.map((r) => ({ ...r, qty: Number(r.qty) }));
 }
 
 async function loadWarehouse(tx: Tx, id: string) {
@@ -74,7 +82,7 @@ interface Report {
   issues: (LayoutIssue & { message: string })[];
   /** Null while the plan has errors that make its cells meaningless. */
   changes: {
-    cells: number; create: number; retire: number; moved: number; movedWithStock: string[];
+    cells: number; create: number; retire: number; retired: string[]; moved: number; movedWithStock: string[];
     conflicts: { code: string; stockQty: number }[]; conflictCount: number; movedWithStockCount: number;
   } | null;
   canPublish: boolean;
@@ -94,15 +102,35 @@ async function loadPlacement(tx: Tx, layoutId: string): Promise<{ placed: Placed
 
 const floorOf = (warehouse: any) => ({ widthMm: warehouse.width_mm, lengthMm: warehouse.length_mm });
 
+function placementNames(placed: PlacedRack[], areas: FloorArea[]): Map<string, string> {
+  return new Map([
+    ...placed.map(({ rack, zoneCode }) => [rack.id, `แถว ${zoneCode}-${String(rack.rowNo).padStart(2, '0')}`] as const),
+    ...areas.map((a) => [a.id, a.kind === 'zone' ? `เส้นโซน ${a.zoneCode}` : 'ทางเดิน'] as const),
+  ]);
+}
+
+/** What makes the published layouts that use a template unbuildable: key → a sentence. Compared before and after an edit. */
+export async function publishedErrors(tx: Tx, templateId: string): Promise<Map<string, string>> {
+  const { rows } = await tx.query(
+    `SELECT l.id AS layout_id, w.id, w.code, w.width_mm, w.length_mm FROM layouts l JOIN warehouses w ON w.id = l.warehouse_id
+      WHERE l.status = 'published' AND EXISTS (SELECT 1 FROM racks r WHERE r.layout_id = l.id AND r.template_id = $1)`, [templateId]);
+  const errors = new Map<string, string>();
+  for (const wh of rows) {
+    const { placed, areas } = await loadPlacement(tx, wh.layout_id);
+    const names = placementNames(placed, areas);
+    for (const { level, kind, ids } of checkLayout(floorOf(wh), placed, areas)) {
+      if (level === 'error') errors.set([kind, ...ids].join(), `คลัง ${wh.code}: ${ids.map((id) => names.get(id)).join(' และ ')} ${ISSUE_TH[kind]}`);
+    }
+  }
+  return errors;
+}
+
 /** Names of what the published layout would have outside this warehouse's floor. */
 export async function outsideFloor(tx: Tx, warehouse: any): Promise<string[]> {
   const published = (await tx.query("SELECT id FROM layouts WHERE warehouse_id = $1 AND status = 'published'", [warehouse.id])).rows[0];
   if (!published) return [];
   const { placed, areas } = await loadPlacement(tx, published.id);
-  const names = new Map([
-    ...placed.map(({ rack, zoneCode }) => [rack.id, `แถว ${zoneCode}-${String(rack.rowNo).padStart(2, '0')}`] as const),
-    ...areas.map((a) => [a.id, a.kind === 'zone' ? `เส้นโซน ${a.zoneCode}` : 'ทางเดิน'] as const),
-  ]);
+  const names = placementNames(placed, areas);
   return checkLayout(floorOf(warehouse), placed, areas).filter((i) => i.kind === 'outside').map((i) => names.get(i.ids[0])!);
 }
 
@@ -124,7 +152,8 @@ async function review(tx: Tx, warehouse: any, layoutId: string, locked?: StoredL
   const moved = movedLocations(existing, new Map(liveRacks.map((r) => [r.id, r])), desired, new Map(placed.map((p) => [p.rack.id, p.rack])));
   const movedWithStock = moved.filter((l) => l.stockQty > 0).map((l) => l.code).sort();
   const changes = {
-    cells: desired.length, create: plan.create.length, retire: plan.retire.length, moved: moved.length,
+    cells: desired.length, create: plan.create.length, retire: plan.retire.length,
+    retired: plan.retire.map((l) => l.code).sort().slice(0, MAX_LISTED), moved: moved.length,
     movedWithStock: movedWithStock.slice(0, MAX_LISTED), movedWithStockCount: movedWithStock.length,
     conflicts: plan.conflicts.slice(0, MAX_LISTED).map(({ code, stockQty }) => ({ code, stockQty })), conflictCount: plan.conflicts.length,
   };
@@ -222,7 +251,21 @@ function parseRack(r: RackInput) {
     id: uuid(r.id), zone_id: uuid(r.zoneId), template_id: uuid(r.templateId),
     row_no: whole(r.rowNo, 1, 99, 'เลขแถว'), bay_start: whole(r.bayStart, 1, 99, 'เลขช่องเริ่มต้น'),
     pos_x_mm: position(r.posXMm), pos_y_mm: position(r.posYMm), pos_z_mm: position(r.posZMm), rotation_deg: r.rotationDeg,
+    cell_filter: cellFilter(r.cellFilter),
   };
+}
+
+const MAX_CELLS = 5000; // 50 rows × 99 bays
+function cellFilter(f: CellFilter | null | undefined): CellFilter | null {
+  if (f == null) return null;
+  const ok = (f.mode === 'except' || f.mode === 'only') && Array.isArray(f.cells) && f.cells.length <= MAX_CELLS
+    && f.cells.every((c) => typeof c === 'string' && /^[1-9]\d?\.[1-9]\d?\.[1-9]\d?$/.test(c));
+  if (!ok) throw httpError(400, 'cellFilter must be { mode: except | only, cells: ["row.bay.level"] }');
+  if (f.cells.length === 0) {
+    if (f.mode === 'only') throw httpError(400, 'โครงต้องมีอย่างน้อย 1 ช่อง');
+    return null;
+  }
+  return { mode: f.mode, cells: [...new Set(f.cells)] };
 }
 
 function parseArea(a: AreaInput) {

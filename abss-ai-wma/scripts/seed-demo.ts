@@ -61,18 +61,18 @@ for (const p of [canStack, palletSlot]) {
 const profiles = new Map([canStack, palletSlot].map((p) => [p.id, p]));
 
 const floorRow: RackTemplate = {
-  id: randomUUID(), code: 'FLOOR-3B', rackType: 'floor_bulk', bays: 3, levels: 1, positionsPerCell: 1,
+  id: randomUUID(), code: 'FLOOR-3B', rackType: 'floor_bulk', bays: 3, levels: 1, rows: 1, rowGapMm: 0, positionsPerCell: 1,
   bayWidthsMm: [1933, 1933, 1934], levelHeightsMm: [1500], depthMm: 1600, defaultProfileId: canStack.id,
   cellOverrides: [], locationCodePattern: '{ZONE}-{ROW}-{BAY}',
 };
 const selective: RackTemplate = {
-  id: randomUUID(), code: 'SEL-5L-10B', rackType: 'selective', bays: 10, levels: 5, positionsPerCell: 1,
+  id: randomUUID(), code: 'SEL-5L-10B', rackType: 'selective', bays: 10, levels: 5, rows: 1, rowGapMm: 0, positionsPerCell: 1,
   bayWidthsMm: Array(10).fill(2700), levelHeightsMm: Array(5).fill(1500), depthMm: 1100, defaultProfileId: palletSlot.id,
   cellOverrides: [], locationCodePattern: '{ZONE}-{ROW}-{BAY}-{LEVEL}',
 };
 for (const t of [floorRow, selective]) {
   insert('rack_templates', {
-    id: t.id, code: t.code, name: t.code, rack_type: t.rackType, bays: t.bays, levels: t.levels,
+    id: t.id, code: t.code, name: t.code, rack_type: t.rackType, bays: t.bays, levels: t.levels, rows: t.rows, row_gap_mm: t.rowGapMm,
     positions_per_cell: t.positionsPerCell, bay_widths_mm: t.bayWidthsMm, level_heights_mm: t.levelHeightsMm,
     depth_mm: t.depthMm, default_profile_id: t.defaultProfileId, cell_overrides: t.cellOverrides,
     location_code_pattern: t.locationCodePattern,

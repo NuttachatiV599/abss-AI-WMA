@@ -84,6 +84,59 @@ test('split children shift with their parent when the template gets wider bays',
   assert.deepEqual(plan.update.filter((u) => u.code.length > 8).map((u) => u.changes), [{ localXMm: 2000 }, { localXMm: 2966 }]);
 });
 
+const block = { ...floorRow, rows: 3, rowGapMm: 500 };
+
+test('a floor block of several rows: one row number each, with the walkway between them', () => {
+  const p = place('b', 4, 0, 0, {}, block);
+  const cells = generateLocations({ ...p, profiles });
+  assert.deepEqual(cells.map((c) => c.code), ['F1-04-01', 'F1-04-02', 'F1-04-03', 'F1-05-01', 'F1-05-02', 'F1-05-03', 'F1-06-01', 'F1-06-02', 'F1-06-03']);
+  assert.deepEqual([...new Set(cells.map((c) => c.localYMm))], [0, 2100, 4200]);
+  assert.equal(rackBox(p).y1, 3 * 1600 + 2 * 500);
+  assert.deepEqual(kinds([p, place('n', 6, 10_000, 0)]), ['error:same_bays:b,n'], 'the block owns rows 4 to 6');
+  assert.deepEqual(kinds([p, place('n', 7, 10_000, 0)]), []);
+  assert.deepEqual(kinds([place('b', 98, 0, 0, {}, block)]), ['error:bay_range:b']);
+  assert.deepEqual(kinds([p], [area({ posYMm: 1600, widthMm: 5800, lengthMm: 500 })]), [], 'an aisle painted in the walkway');
+  assert.throws(() => generateLocations({ ...place('s', 1, 0, 0, {}, { ...selective, rows: 2 }), profiles }), /floor/);
+});
+
+test('cells deleted from a rack leave a hole: no code, no floor taken, the others unchanged', () => {
+  for (const rotationDeg of [0, 90, 180, 270]) {
+    const full = place('b', 1, 10_000, 10_000, { rotationDeg }, { ...block, rowGapMm: 0 });
+    const holed = { ...full, rack: { ...full.rack, cellFilter: { mode: 'except' as const, cells: ['2.3.1', '3.3.1'] } } };
+    const before = generateLocations({ ...full, profiles });
+    const after = generateLocations({ ...holed, profiles });
+    assert.deepEqual(after, before.filter((c) => !['F1-02-03', 'F1-03-03'].includes(c.code)));
+    const plan = planRegeneration(before.map((s) => stored(s, { stockQty: s.code === 'F1-02-03' ? 5 : 0 })), after);
+    assert.deepEqual([plan.retire.map((l) => l.code), plan.conflicts.map((l) => l.code)], [['F1-03-03'], ['F1-02-03']]);
+    const only = { ...full, rack: { ...full.rack, id: 'p', cellFilter: { mode: 'only' as const, cells: ['2.3.1', '3.3.1'] } } };
+    assert.deepEqual(kinds([holed, only]), [], 'the piece fits exactly in the hole it came from');
+    assert.deepEqual(kinds([full, only]), ['error:overlap:b,p', 'error:same_bays:b,p']);
+  }
+});
+
+test('a piece taken out and placed elsewhere keeps its codes; new bays of the template go to the rack, not the piece', () => {
+  const live = place('old', 1, 0, 0, {}, block);
+  const existing = generateLocations({ ...live, profiles }).map((s) => stored(s, { stockQty: 7 }));
+  const rest: PlacedRack = { ...live, rack: { ...live.rack, id: 'rest', cellFilter: { mode: 'except', cells: ['3.1.1'] } } };
+  const piece: PlacedRack = { ...live, rack: { ...live.rack, id: 'piece', posXMm: 12_000, cellFilter: { mode: 'only', cells: ['3.1.1'] } } };
+  const desired = [rest, piece].flatMap((p) => generateLocations({ ...p, profiles }));
+  const plan = planRegeneration(existing, desired);
+  assert.deepEqual([plan.ok, plan.create.length, plan.retire.length], [true, 0, 0]);
+  const moved = movedLocations(existing, new Map([['old', live.rack]]), desired, new Map([['rest', rest.rack], ['piece', piece.rack]]));
+  assert.deepEqual(moved.map((l) => l.code), ['F1-03-01']);
+  const wider = { ...block, bays: 4, bayWidthsMm: [...block.bayWidthsMm, 1000] };
+  assert.deepEqual([rest, piece].map((p) => generateLocations({ ...p, template: wider, profiles }).length), [11, 1]);
+});
+
+test('a cell merged into one that is deleted starts again on its own', () => {
+  const p = place('r', 1, 0, 0);
+  const [a, b, c] = generateLocations({ ...p, profiles }).map((s) => stored(s));
+  const existing = [a, { ...b, status: 'merged' as const, parentLocationId: a.id }, c];
+  const holed = { ...p, rack: { ...p.rack, cellFilter: { mode: 'except' as const, cells: ['1.1.1'] } } };
+  const plan = planRegeneration(existing, generateLocations({ ...holed, profiles }));
+  assert.deepEqual([plan.create.map((l) => l.code), plan.retire.map((l) => l.code)], [['F1-01-02'], ['F1-01-02', 'F1-01-01']]);
+});
+
 test('a tall selective rack fits the pilot building', () => {
   assert.deepEqual(kinds([place('s', 1, 2000, 12_000, {}, selective)]), []);
 });

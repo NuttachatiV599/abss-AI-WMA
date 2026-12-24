@@ -24,14 +24,14 @@ export const profiles = new Map([canStack, palletSlot, bin].map((p) => [p.id, p]
 /** 5.8 m area cut into three bays (one floor row); three of these rows make the 5.8 × 4.8 m F1 area. */
 export const floorRow: RackTemplate = {
   id: 't-floor3', code: 'FLOOR-3B', rackType: 'floor_bulk',
-  bays: 3, levels: 1, positionsPerCell: 1,
+  bays: 3, levels: 1, rows: 1, rowGapMm: 0, positionsPerCell: 1,
   bayWidthsMm: [1933, 1933, 1934], levelHeightsMm: [1500], depthMm: 1600,
   defaultProfileId: canStack.id, cellOverrides: [], locationCodePattern: '{ZONE}-{ROW}-{BAY}',
 };
 
 export const selective: RackTemplate = {
   id: 't-sel', code: 'SEL-5L-10B', rackType: 'selective',
-  bays: 10, levels: 5, positionsPerCell: 1,
+  bays: 10, levels: 5, rows: 1, rowGapMm: 0, positionsPerCell: 1,
   bayWidthsMm: Array(10).fill(2700), levelHeightsMm: Array(5).fill(1500), depthMm: 1100,
   defaultProfileId: palletSlot.id, cellOverrides: [], locationCodePattern: '{ZONE}-{ROW}-{BAY}-{LEVEL}',
 };
