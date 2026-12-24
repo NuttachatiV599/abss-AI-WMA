@@ -66,6 +66,11 @@ What the app does today:
   FIFO decides, and a Lot out of turn is pointed out. What to take is green on top of what stays; a stack shows single cans (how many, not which ones). Ticking a stop is a note on
   that device; **ยืนยันเบิกทั้งใบ** takes the whole order out of stock at once, or nothing. An order reserves nothing: with too little stock it
   says what is missing and cannot be confirmed until it is edited or goods come in. Closed orders show which cells their goods came from.
+- **What to move first** (`src/in-front.ts`): pick orders, FIFO picks and the cell detail name the floor stacks standing in front of the wanted one, in the order
+  to move them and with how much is on them; they are violet on the 3D floor. The way in is worked out from the plan: an aisle drawn within 60 cm of
+  a block is the side people come from; without one, every side of the block with 60 cm of open floor is, and the way with the least to move is taken.
+  A cell the same order empties is visited first, so its goods are not moved for nothing. Other products or Lots in the same stack are named too, as "at most
+  this much", because the system does not know the layers. Racks are always reachable: each cell is taken from its front.
 - **Transfer between cells**: start from the cell (**โอนจากช่องนี้**) or type its code; the form lists the products and Lots in it, and a tap
   fills them in. Received and expiry dates travel with the goods. More than the destination can hold is refused where its capacity can be measured.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
@@ -133,6 +138,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
 | `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/lot-picker.js`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
+| `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
@@ -146,7 +152,7 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 54 unit tests
+npm test                         # 60 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
@@ -195,7 +201,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | PUT | `/api/warehouses/:id` | Change its code, name or floor size |
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
-| GET | `/api/locations/:id` | One cell: stock, history, profile |
+| GET | `/api/locations/:id` | One cell: stock, history, profile, what to move first (`inFront`) |
 | PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
 | GET · POST | `/api/products` | The product register with stock on hand; add one |
@@ -221,4 +227,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-PO documents, part-picked orders, saying what must move first to reach a cell, pathfinding, and slotting by how often a product is picked.
+PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

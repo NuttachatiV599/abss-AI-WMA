@@ -9,6 +9,7 @@ import {
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
 import { requireTrace } from './goods.ts';
+import { reachCells } from './in-front.ts';
 import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
 import { lockArrivals, putAway } from './putaway.ts';
@@ -177,7 +178,8 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
               CASE WHEN m.to_location_id = $1 THEN 'in' ELSE 'out' END AS direction
          FROM stock_movements m JOIN products p ON p.id = m.product_id
         WHERE m.from_location_id = $1 OR m.to_location_id = $1 ORDER BY m.created_at DESC LIMIT 20`, [loc.id])).rows;
-    return { ...loc, stock, history };
+    const reach = (await reachCells(tx, loc.warehouse_id, [loc.id])).get(loc.id);
+    return { ...loc, stock, history, inFront: reach?.inFront ?? [], noWay: reach?.noWay ?? false };
   }));
 
   // ───────────── the product register (everyone looks, manager edits) ─────────────

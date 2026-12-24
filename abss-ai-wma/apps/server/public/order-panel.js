@@ -2,6 +2,7 @@
 // `stage` is the 3D floor: show(stops), clear(), lookAt(locationId), reload().
 
 import { $, api, esc, fmt } from './common.js';
+import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { pageUrl } from './warehouses.js';
 
 const REASON = { expired: 'หมดอายุแล้ว', closed: 'ช่องปิดอยู่' };
@@ -73,15 +74,16 @@ export function orderPanel(stage) {
     const ticks = readTicks();
     for (const s of plan.stops) s.done = ticks.has(nameOf(s));
     const { order, stops, short, skipped } = plan;
+    const moved = movedEarlier(stops);
     $('#order').innerHTML = `
       <div class="order-head"><div><b class="code">PICK-${order.no}</b>${order.refDoc ? `<div class="muted">${esc(order.refDoc)}</div>` : ''}</div>
         <button type="button" class="ghost" data-list>ใบอื่น</button></div>
       ${order.note ? `<p class="note">${esc(order.note)}</p>` : ''}
       ${short.length ? `<div class="short" role="alert"><b>สต็อกไม่พอ ยังยืนยันไม่ได้</b><ul>${short.map((s) => `<li>${esc(s.sku)}${s.lotNo ? ` Lot ${esc(s.lotNo)}` : ''} มี ${fmt(s.found)} จาก ${fmt(s.wanted)} ${esc(s.uom)}</li>`).join('')}</ul>
         <a href="${pageUrl('/orders.html', warehouse)}#edit=${order.id}">แก้ใบเบิก</a></div>` : ''}
-      ${stops.length ? `<h3>เดินหยิบตามลำดับนี้</h3><ol class="stops">${stops.map((s, i) => `<li class="${s.done ? 'done' : ''}">
+      ${stops.length ? `${inFrontTotal(stops)}<h3>เดินหยิบตามลำดับนี้</h3><ol class="stops">${stops.map((s, i) => `<li class="${s.done ? 'done' : ''}">
         <label class="stop"><input type="checkbox" data-tick="${i}" ${s.done ? 'checked' : ''} aria-label="หยิบจาก ${esc(s.code)} แล้ว"><span class="no">${i + 1}</span></label>
-        <div class="stop-body"><button type="button" class="link" data-look="${s.locationId}" title="ดูช่องนี้บน 3D">${esc(s.code)}</button>
+        <div class="stop-body"><button type="button" class="link" data-look="${s.locationId}" title="ดูช่องนี้บน 3D">${esc(s.code)}</button>${inFrontNote(s, moved[i])}
           ${s.picks.map((p) => `<div class="stop-pick"><div><b>${esc(p.sku)}</b> <span class="muted small">${esc(p.name)}</span>
             <div class="muted small">${[p.lotNo && `Lot ${esc(p.lotNo)}`, `รับ ${p.receivedDate}`, p.expiryDate && `หมดอายุ ${p.expiryDate}`].filter(Boolean).map((t) => `<span class="nowrap">${t}</span>`).join(' · ')}</div></div><div class="num">${amount(p)}</div></div>`).join('')}</div></li>`).join('')}</ol>` : ''}
       ${skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${esc(s.sku)} ${fmt(s.qty)} ${esc(s.uom)}: ${REASON[s.reason]}</p>`).join('')}
@@ -137,6 +139,8 @@ export function orderPanel(stage) {
     /** The page is ready; draws at once when the address already says #order. */
     start(w) { warehouse = w; if (location.hash === '#order') return open(); },
     open: () => open(),
+    /** An order's stops are lit on the 3D floor. */
+    walking: () => shown,
     leave,
   };
 }

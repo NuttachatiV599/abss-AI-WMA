@@ -37,7 +37,7 @@ export function rackBox({ rack, template }: Pick<PlacedRack, 'rack' | 'template'
   return bounds((cells.length > 0 ? cells : rackCells(template)).map((c) => cellBox(rack, c)));
 }
 
-function cellBox(rack: Rack, c: RackCell): Box {
+export function cellBox(rack: Rack, c: Omit<RackCell, 'row' | 'bay' | 'level'>): Box {
   const a = (rack.rotationDeg * Math.PI) / 180;
   const [cos, sin] = [Math.cos(a), Math.sin(a)];
   const corners = [[c.xMm, c.yMm], [c.xMm + c.widthMm, c.yMm], [c.xMm, c.yMm + c.depthMm], [c.xMm + c.widthMm, c.yMm + c.depthMm]];
@@ -133,7 +133,7 @@ export function movedLocations(
   return existing.filter((l) => moved.has(codeWithoutSub(l)));
 }
 
-const areaBox = (a: FloorArea): Box =>
+export const areaBox = (a: Pick<FloorArea, 'posXMm' | 'posYMm' | 'widthMm' | 'lengthMm'>): Box =>
   ({ x0: a.posXMm, y0: a.posYMm, z0: -Infinity, x1: a.posXMm + a.widthMm, y1: a.posYMm + a.lengthMm, z1: Infinity });
 /** Touching edges (racks back to back) do not overlap. */
 const overlaps = (a: Box, b: Box) =>

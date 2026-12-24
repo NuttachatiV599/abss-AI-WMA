@@ -5,12 +5,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { $, fmt, esc, api, factorOf, findProduct } from './common.js';
+import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
 import { gate, markCurrent, openPage } from './shell.js';
 import { openForm, pageUrl } from './warehouses.js';
 
-const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f };
-const state = { warehouse: null, scene: null, cells: new Map(), matches: null, selected: null, products: [] };
+const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f, moveFirst: 0x8b3fd9 };
+// moveFirst: the cells standing in front of what is wanted
+const state = { warehouse: null, scene: null, cells: new Map(), matches: null, moveFirst: new Set(), selected: null, products: [] };
 
 // ───────────────────────── three.js stage ─────────────────────────
 const stage = $('#stage');
@@ -47,15 +49,16 @@ function clearWorld() {
   state.cells.clear();
 }
 
-function label(text, size = 1.2, badge = false) {
+function label(text, size = 1.2, badge = null) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 128;
   const g = canvas.getContext('2d');
   g.font = '600 72px "IBM Plex Sans Thai", sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (badge) {
-    g.fillStyle = '#1d2433';
-    g.beginPath(); g.arc(128, 64, 60, 0, 2 * Math.PI); g.fill();
+    const w = Math.min(256, Math.max(120, g.measureText(text).width + 56));
+    g.fillStyle = badge;
+    g.beginPath(); g.roundRect(128 - w / 2, 4, w, 120, 60); g.fill();
   }
   g.fillStyle = badge ? '#fff' : '#2b59c3';
   g.fillText(text, 128, 64);
@@ -175,12 +178,13 @@ function applyHighlight() {
   for (const [id, { loc, frame, fill }] of state.cells) {
     const found = matches?.has(id);
     const selected = state.selected === id;
-    const dim = matches && !found;
-    fill.material.color.setHex(found ? COLORS.found : (COLORS[loc.occupancy] ?? COLORS.unknown));
+    const first = !found && state.moveFirst.has(id);
+    const dim = matches && !found && !first;
+    fill.material.color.setHex(found ? COLORS.found : first ? COLORS.moveFirst : (COLORS[loc.occupancy] ?? COLORS.unknown));
     fill.material.emissive?.setHex(found ? 0x0c6b2c : 0x000000);
     fill.material.opacity = dim ? 0.06 : (loc.occupancy === 'empty' && !found ? 0.35 : 0.92);
     fill.material.depthWrite = !dim;
-    frame.material.color.setHex(selected ? 0x1d2433 : found ? COLORS.found : loc.status === 'blocked' ? COLORS.blocked : COLORS.frame);
+    frame.material.color.setHex(selected ? 0x1d2433 : found ? COLORS.found : first ? COLORS.moveFirst : loc.status === 'blocked' ? COLORS.blocked : COLORS.frame);
     frame.material.opacity = dim ? 0.12 : 1;
   }
 }
@@ -192,6 +196,7 @@ $('#search').addEventListener('submit', async (e) => {
   if (!plan) unmark(); // a pick order's cells make way for what is searched
   const rows = await api(`/api/warehouses/${state.warehouse.id}/search?q=${encodeURIComponent(q)}`);
   state.matches = new Set(rows.map((r) => r.location_id));
+  state.moveFirst = new Set();
   const qty = rows.reduce((s, r) => s + (r.qty ?? 0), 0);
   $('#hits').textContent = rows.length ? `พบ ${state.matches.size} ช่อง${qty ? ` · รวม ${fmt(qty)} หน่วย` : ''}` : 'ไม่พบ';
   $('#clear').hidden = false;
@@ -205,6 +210,7 @@ $('#clear').addEventListener('click', () => {
 });
 function clearSearch() {
   state.matches = null;
+  state.moveFirst = new Set();
   $('#q').value = '';
   $('#hits').textContent = '';
   $('#clear').hidden = true;
@@ -255,6 +261,10 @@ async function select(id) {
   applyHighlight();
   showTab('cell');
   const d = await api(`/api/locations/${id}`);
+  if (state.selected === id && !plan && !orders.walking()) {
+    state.moveFirst = new Set(d.inFront.map((c) => c.locationId));
+    applyHighlight();
+  }
   const used = d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
   const el = $('#detail');
   el.hidden = false;
@@ -264,6 +274,7 @@ async function select(id) {
     ${d.capacity_qty ? `
       <div class="meter ${d.occupancy}"><i style="width:${used}%"></i></div>
       <div class="muted">${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${d.capacity_uom}</div>` : ''}
+    ${inFrontNote(d)}
     <dl class="facts">
       <dt>แบบช่อง</dt><dd>${d.profile_name}</dd>
       <dt>ขนาด</dt><dd>${fmt(d.width_mm)} × ${fmt(d.depth_mm)} × ${fmt(d.height_mm)} มม.</dd>
@@ -408,6 +419,7 @@ const PLANNERS = {
     html: (p) => `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot</th><th class="num">หยิบ</th></tr></thead><tbody>
       ${p.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">รับ ${l.receivedDate}${l.expiryDate ? `<br>หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(p.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
       </tbody></table>
+      ${reachList(p)}
       ${p.skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${fmt(s.qty)} ${esc(p.uom)}: ${s.reason === 'expired' ? 'หมดอายุแล้ว' : 'ช่องปิดอยู่'}</p>`).join('')}`,
   },
   receive: {
@@ -421,6 +433,12 @@ const PLANNERS = {
       ${avoid.size ? `<p class="small muted">ข้ามไป ${avoid.size} ช่อง</p>` : ''}`,
   },
 };
+/** What stands in front of the cells of a FIFO pick, by the number its cell has in the list. */
+function reachList(p) {
+  const moved = movedEarlier(p.reach, (r) => p.lines.findIndex((l) => l.locationId === r.locationId) + 1);
+  const notes = p.reach.map((r, i) => [r, inFrontNote(r, moved[i])]).filter(([, note]) => note.trim());
+  return inFrontTotal(p.reach) + notes.map(([r, note]) => `<div class="reach"><b>ก่อนหยิบ ${esc(p.lines.find((l) => l.locationId === r.locationId).code)}</b>${note}</div>`).join('');
+}
 /** How to plan what the form asks for, or null when the person names the cell. */
 function planner() {
   const p = PLANNERS[moveForm.type.value];
@@ -450,6 +468,7 @@ function showPlan(p, result) {
   $('#hits').textContent = p.hits(state.matches.size);
   $('#clear').hidden = false;
   mark(plan.lines);
+  showInFront(plan.reach ?? []);
   applyHighlight();
   submitLabel();
   moveForm.querySelector('button[type="submit"]').scrollIntoView({ block: 'nearest' });
@@ -464,12 +483,21 @@ function mark(lines) {
     addNumber(cell, i + 1);
   });
 }
-function addNumber(cell, n) {
-  const number = label(String(n), 0.9, true);
+function addNumber(cell, n, color = '#1d2433') {
+  const number = label(String(n), 0.9, color);
   number.material.depthTest = false;
   number.renderOrder = 1;
   number.position.copy(cell.hit.getWorldPosition(new THREE.Vector3()));
   marks.add(number);
+}
+
+/** The stacks to move before these cells: violet, and marked unless they have a number of their own. */
+function showInFront(cells, numbered = new Set(cells.map((c) => c.locationId))) {
+  state.moveFirst = new Set(cells.flatMap((c) => c.inFront.map((f) => f.locationId)));
+  for (const id of state.moveFirst) {
+    const cell = state.cells.get(id);
+    if (cell && !numbered.has(id)) addNumber(cell, 'ย้าย', '#8b3fd9');
+  }
 }
 
 /**
@@ -482,6 +510,9 @@ function showStops(stops) {
   state.matches = new Set(todo.map((s) => s.locationId));
   $('#hits').textContent = todo.length ? `เหลือหยิบ ${todo.length} ช่อง` : 'หยิบครบทุกช่อง';
   $('#clear').hidden = false;
+  // moved for a stop that is ticked = out of the way for the others too
+  const away = new Set(stops.filter((s) => s.done).flatMap((s) => s.inFront.map((c) => c.locationId)));
+  showInFront(todo.map((s) => ({ inFront: s.inFront.filter((c) => !away.has(c.locationId)) })), state.matches);
   applyHighlight();
   stops.forEach((s, i) => {
     const cell = state.cells.get(s.locationId);
@@ -501,7 +532,7 @@ function drawTaken({ loc, fill }, picks) {
   if (!cap || !(taken > 0)) return; // no way to say how much of the cell that is: the whole cell is green
   const [w, h, d] = [loc.width_mm * 0.88 / 1000, loc.height_mm * 0.9 / 1000, loc.depth_mm * 0.88 / 1000];
   const floor = -loc.height_mm / 1000 * 0.48;
-  const [stays, goes] = [new THREE.Color(COLORS[loc.occupancy] ?? COLORS.unknown), new THREE.Color(COLORS.found)];
+  const [stays, goes] = [new THREE.Color(state.moveFirst.has(loc.id) ? COLORS.moveFirst : COLORS[loc.occupancy] ?? COLORS.unknown), new THREE.Color(COLORS.found)];
   const group = new THREE.Group();
   group.position.copy(fill.parent.position);
   group.rotation.copy(fill.parent.rotation);
@@ -563,6 +594,7 @@ function unmark() {
     setFill(fill, loc.height_mm / 1000, ratio);
   }
 }
+for (const el of [$('#plan'), $('#detail')]) el.addEventListener('click', (e) => { if (e.target.dataset.look) lookAt(e.target.dataset.look); });
 $('#plan').addEventListener('click', async (e) => {
   const id = e.target.dataset.skip;
   if (!id) return;
@@ -668,6 +700,7 @@ window.addEventListener('hashchange', () => showTab(tabInUrl()));
 for (const b of document.querySelectorAll('.views button')) b.addEventListener('click', () => setView(b.dataset.view));
 
 async function reload() {
+  state.moveFirst = new Set();
   state.scene = await api(`/api/warehouses/${state.warehouse.id}/scene`);
   buildScene(state.scene);
   if (state.scene.locations.length > 0) $('#empty').hidden = true;

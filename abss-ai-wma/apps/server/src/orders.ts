@@ -5,6 +5,7 @@ import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { blank, number, text, unit } from './fields.ts';
 import { round } from './goods.ts';
+import { reachCells, type Reach } from './in-front.ts';
 import { freeStock, lockStock, takeFifo, type Balance, type PickPlan } from './pick.ts';
 import { audit } from './rows.ts';
 
@@ -19,8 +20,8 @@ export interface OrderPlan {
   /** Names this exact plan of this revision: saving takes what the person saw, or nothing. */
   key: string;
   order: { id: string; no: number; refDoc: string | null; note: string | null };
-  /** One stop per cell, in walking order. */
-  stops: { locationId: string; code: string; picks: OrderPick[] }[];
+  /** One stop per cell, in walking order, each with what has to be moved before it. */
+  stops: ({ locationId: string; code: string; picks: OrderPick[] } & Reach)[];
   /** What the warehouse cannot give, in base units. With anything here the order cannot be confirmed. */
   short: { sku: string; lotNo: string; wanted: number; found: number; uom: string }[];
   skipped: (PickPlan['skipped'][number] & { sku: string; uom: string })[];
@@ -129,12 +130,15 @@ export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: 
   taken.sort((a, b) => inOrder(a.row.zone_code, b.row.zone_code)
     || inOrder(a.row.pick_sequence ?? Infinity, b.row.pick_sequence ?? Infinity) || inOrder(a.row.code, b.row.code));
 
+  const byCell = groupBy(taken, (t) => t.row.location_id);
+  const reach = await reachCells(tx, warehouseId, [...byCell.keys()], taken.map(({ row, qty }) => ({ id: row.id, location_id: row.location_id, qty })));
+
   const plan: OrderPlan = {
     key: `${order.revision}|${taken.map((t) => `${t.row.id}:${t.qty}`).join(',')}`,
     order: { id, no: order.no, refDoc: order.ref_doc, note: order.note }, short, skipped: [...skipped.values()],
-    stops: [...groupBy(taken, (t) => t.row.location_id)].map(([locationId, picks]) => ({
-      locationId, code: picks[0].row.code,
-      picks: picks.map(({ line, row, qty, available }) => ({
+    stops: [...reach].map(([locationId, inTheWay]) => ({
+      locationId, code: byCell.get(locationId)![0].row.code, ...inTheWay,
+      picks: byCell.get(locationId)!.map(({ line, row, qty, available }) => ({
         sku: line.sku, name: line.name, lotNo: row.lot_no, receivedDate: row.received, expiryDate: row.expiry_date,
         qty, uom: line.base_uom, orderUom: line.uom, perOrderUom: line.factor, available,
       })),

@@ -824,7 +824,8 @@ function pickBay(rack, bay, more) {
 function areaForm(a) {
   return `<h3>${a.kind === 'zone' ? 'เส้นโซน' : 'ทางเดิน'}</h3><form class="form" data-item="${a.id}">
     ${a.kind === 'zone' ? `<label>โซน <select name="zoneId">${zoneOptions(a.zoneId)}</select></label>`
-      : `<label>ชื่อ <input name="name" maxlength="80" value="${esc(a.name)}" placeholder="ทางเดินหลัก"></label>`}
+      : `<label>ชื่อ <input name="name" maxlength="80" value="${esc(a.name)}" placeholder="ทางเดินหลัก"></label>
+        <p class="muted small">ทางเดินที่ชิดกองพื้น (ห่างไม่เกิน 60 ซม.) คือด้านที่เข้าหยิบ ระบบใช้บอกว่าต้องย้ายกองไหนก่อน</p>`}
     <div class="row">${number('boxX', 'ระยะจากซ้าย (มม.)', a.posXMm)}${number('boxY', 'ระยะจากล่าง (มม.)', a.posYMm)}</div>
     <div class="row">${number('widthMm', 'กว้าง (มม.)', a.widthMm, 1)}${number('lengthMm', 'ยาว (มม.)', a.lengthMm, 1)}</div>
     <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบ</button></div></form>`;
