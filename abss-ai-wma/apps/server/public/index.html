@@ -48,7 +48,7 @@
     <aside class="panel">
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="cell" aria-selected="true">ช่องเก็บ</button>
-        <button role="tab" data-tab="move" class="need-operator">รับ / เบิก</button>
+        <button role="tab" data-tab="move" class="need-operator">รับ / เบิก / โอน</button>
       </nav>
 
       <div class="tab" id="tab-cell">
@@ -73,6 +73,7 @@
             <label>หน่วย <select name="uom"></select></label>
           </div>
           <label data-for="from">จาก Location <input name="fromCode" placeholder="F1-02-03"><span id="fifo-hint" class="small" hidden></span></label>
+          <div id="source" class="source" hidden></div>
           <label data-for="to">ไป Location <input name="toCode" placeholder="F1-02-03"><span id="putaway-hint" class="small" hidden>เว้นว่าง: ระบบแนะนำช่องวางให้</span></label>
           <div class="row">
             <label>Lot <input name="lotNo" placeholder="L2612-01"></label>

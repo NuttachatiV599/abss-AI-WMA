@@ -60,6 +60,8 @@ What the app does today:
 - **FIFO picking**: a pick without a Location lets the system choose the cells, oldest received day first (then the earliest expiry),
   shows them in order and lights them on the 3D floor, and takes exactly that plan on confirmation. Expired goods and closed cells are
   skipped and named. Naming a Location still picks from that cell. Goods keep their received date when they move.
+- **Transfer between cells**: start from the cell (**โอนจากช่องนี้**) or type its code; the form lists the products and Lots in it, and a tap
+  fills them in. Received and expiry dates travel with the goods. More than the destination can hold is refused where its capacity can be measured.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
@@ -124,6 +126,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/008_rows_and_cells.sql`, `packages/location-core/src/cells.ts`, `apps/server/src/stock.ts` | Rows of a floor template, which cells a placed rack has, emptying cells before they are deleted |
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
+| `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |

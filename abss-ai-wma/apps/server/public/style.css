@@ -198,3 +198,7 @@ dialog.wide { width: min(680px, 94vw); }
   .rail .me { flex-direction: column; padding: 10px 0; }
 }
 @media (prefers-reduced-motion: reduce) { .side, .menu-open .side { transition: none; } }
+
+/* what is in the cell a transfer takes from */
+.source { display: grid; gap: 6px; }
+.source button { text-align: left; }

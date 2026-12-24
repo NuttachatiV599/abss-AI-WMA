@@ -12,6 +12,7 @@ import { requireTrace } from './goods.ts';
 import { pickFifo } from './pick.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { emptyCells, type CellMove } from './stock.ts';
+import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
@@ -192,6 +193,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
+    if (b.type === 'transfer') return transfer(tx, b.warehouseId, b, me.email);
     const product = (await tx.query('SELECT id, sku, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
     if (b.type === 'receive') {
