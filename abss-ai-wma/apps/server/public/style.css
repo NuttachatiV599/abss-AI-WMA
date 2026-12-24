@@ -202,3 +202,22 @@ dialog.wide { width: min(680px, 94vw); }
 /* what is in the cell a transfer takes from */
 .source { display: grid; gap: 6px; }
 .source button { text-align: left; }
+
+/* walking a pick order (order-panel.js) */
+.order-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.note { margin: 10px 0 0; padding: 8px 12px; background: var(--bg); border-radius: 8px; }
+.short { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--danger); border-radius: 8px; color: var(--danger); }
+.short ul { margin: 4px 0; padding-left: 18px; }
+.stops { list-style: none; margin: 0 0 12px; padding: 0; }
+.stops li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.stop { display: flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 32px; cursor: pointer; }
+.stop input { width: 22px; height: 22px; margin: 0; accent-color: var(--found); }
+.stop .no { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
+.stop-body { flex: 1; min-width: 0; }
+button.link { padding: 0; min-height: 32px; border: 0; background: none; color: var(--accent); font: 600 16px/1.2 ui-monospace, "SFMono-Regular", Menlo, monospace; }
+.stop-pick { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.stop-pick .num { text-align: right; white-space: nowrap; font-weight: 600; } .stop-pick .num .muted { font-weight: 400; }
+.stops .done .stop-body { opacity: .45; text-decoration: line-through; } .stops .done .no { background: var(--found); }
+#order-msg { margin-top: 10px; }
+#order-confirm { width: 100%; padding: 10px; margin: 6px 0; }
+.nowrap { white-space: nowrap; }

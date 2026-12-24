@@ -15,40 +15,61 @@ export interface PickPlan {
   skipped: { code: string; qty: number; reason: 'expired' | 'closed' }[];
 }
 
-export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, actor: string): Promise<PickPlan> {
-  const { product, baseQty: wanted, lotNo, refDoc } = await readGoods(tx, input);
+/** One balance that could be picked from. `free` goes down as takeFifo() promises it. */
+export interface Balance {
+  id: string; product_id: string; location_id: string; code: string; status: string; zone_code: string; pick_sequence: number | null;
+  lot_no: string; serial_no: string; handling_unit_id: string | null; expiry_date: string | null; received: string; expired: boolean; free: number;
+}
 
-  // Lock first, read second: two pickers cannot be promised the same goods.
-  if (input.save) await tx.query('SELECT 1 FROM inventory WHERE warehouse_id = $1 AND product_id = $2 ORDER BY id FOR UPDATE', [warehouseId, product.id]);
-  // A day is the finest FIFO goes: of goods received the same day, those that expire first leave first.
-  const { rows } = await tx.query(
-    `SELECT i.id, i.location_id, i.lot_no, i.serial_no, i.handling_unit_id, i.expiry_date, i.qty - i.qty_reserved AS free, l.code, l.status,
-            (i.received_at AT TIME ZONE w.timezone)::date AS received, i.expiry_date < (now() AT TIME ZONE w.timezone)::date AS expired
+/** Two pickers cannot be promised the same goods: take this before freeStock() when the plan will be saved. */
+export async function lockStock(tx: Tx, warehouseId: string, productIds: string[]): Promise<void> {
+  await tx.query('SELECT 1 FROM inventory WHERE warehouse_id = $1 AND product_id = ANY($2) ORDER BY id FOR UPDATE', [warehouseId, productIds]);
+}
+
+/** Good stock nobody reserved, in FIFO order. A day is the finest FIFO goes: of goods received the same day, those that expire first leave first. */
+export async function freeStock(tx: Tx, warehouseId: string, productIds: string[]): Promise<Balance[]> {
+  return (await tx.query(
+    `SELECT i.id, i.product_id, i.location_id, i.lot_no, i.serial_no, i.handling_unit_id, i.expiry_date, i.qty - i.qty_reserved AS free,
+            l.code, l.status, l.zone_code, l.pick_sequence,
+            (i.received_at AT TIME ZONE w.timezone)::date AS received, coalesce(i.expiry_date < (now() AT TIME ZONE w.timezone)::date, false) AS expired
        FROM inventory i JOIN locations l ON l.id = i.location_id JOIN warehouses w ON w.id = i.warehouse_id
-      WHERE i.warehouse_id = $1 AND i.product_id = $2 AND i.stock_status = 'good' AND i.qty > i.qty_reserved AND ($3::text IS NULL OR i.lot_no = $3)
-      ORDER BY received, i.expiry_date NULLS LAST, i.received_at, l.pick_sequence NULLS LAST, l.code, i.id`, [warehouseId, product.id, lotNo]);
+      WHERE i.warehouse_id = $1 AND i.product_id = ANY($2) AND i.stock_status = 'good' AND i.qty > i.qty_reserved
+      ORDER BY received, i.expiry_date NULLS LAST, i.received_at, l.zone_code, l.pick_sequence NULLS LAST, l.code, i.id`, [warehouseId, productIds])).rows;
+}
 
+/** Takes `wanted` of one product from its balances, first in the list first; `left` is what they could not give. */
+export function takeFifo<B extends Pick<Balance, 'code' | 'status' | 'lot_no' | 'expired' | 'free'>>(balances: B[], wanted: number, lotNo: string | null) {
+  const taken: { row: B; qty: number; available: number }[] = [];
   const skipped: PickPlan['skipped'] = [];
-  const taken: { row: Record<string, any>; qty: number }[] = [];
   let left = wanted;
-  for (const row of rows) {
+  for (const row of balances) {
     if (left <= 0) break;
+    if (row.free <= 0 || (lotNo && row.lot_no !== lotNo)) continue;
     if (row.expired || row.status !== 'active') {
       skipped.push({ code: row.code, qty: row.free, reason: row.expired ? 'expired' : 'closed' });
       continue;
     }
-    const take = Math.min(left, row.free);
-    taken.push({ row, qty: take });
-    left = round(left - take);
+    const qty = Math.min(left, row.free);
+    taken.push({ row, qty, available: row.free });
+    left = round(left - qty);
+    row.free = round(row.free - qty);
   }
+  return { taken, skipped, left };
+}
+
+export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, actor: string): Promise<PickPlan> {
+  const { product, baseQty: wanted, lotNo, refDoc } = await readGoods(tx, input);
+
+  if (input.save) await lockStock(tx, warehouseId, [product.id]);
+  const { taken, skipped, left } = takeFifo(await freeStock(tx, warehouseId, [product.id]), wanted, lotNo);
   if (left > 0) {
     const passed = skipped.length > 0 ? ` ไม่รวมของหมดอายุหรือช่องปิด ${skipped.length} รายการ` : '';
     throw httpError(409, `สต็อกไม่พอ มีให้เบิก ${round(wanted - left).toLocaleString('en')} จาก ${wanted.toLocaleString('en')} ${product.base_uom}${passed}`);
   }
   const plan: PickPlan = {
     key: taken.map((t) => `${t.row.id}:${t.qty}`).join(','), uom: product.base_uom, skipped,
-    lines: taken.map(({ row, qty }) => ({
-      locationId: row.location_id, code: row.code, lotNo: row.lot_no, receivedDate: row.received, expiryDate: row.expiry_date, qty, available: row.free,
+    lines: taken.map(({ row, qty, available }) => ({
+      locationId: row.location_id, code: row.code, lotNo: row.lot_no, receivedDate: row.received, expiryDate: row.expiry_date, qty, available,
     })),
   };
   if (!input.save) return plan;

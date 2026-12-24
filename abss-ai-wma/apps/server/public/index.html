@@ -49,6 +49,7 @@
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="cell" aria-selected="true">ช่องเก็บ</button>
         <button role="tab" data-tab="move" class="need-operator">รับ / เบิก / โอน</button>
+        <button role="tab" data-tab="order" class="need-operator">ใบเบิก</button>
       </nav>
 
       <div class="tab" id="tab-cell">
@@ -84,6 +85,11 @@
           <button type="submit">บันทึก</button>
           <p id="move-msg" class="msg" role="status"></p>
         </form>
+      </div>
+
+      <div class="tab" id="tab-order" hidden>
+        <div id="order"></div>
+        <p id="order-msg" class="msg" role="status"></p>
       </div>
     </aside>
   </main>

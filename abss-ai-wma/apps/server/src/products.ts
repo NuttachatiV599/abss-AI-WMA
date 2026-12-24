@@ -25,10 +25,10 @@ export interface RowResult { row: number; sku: string; name: string; action: 'cr
 
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_PACKS = 10;
-// it moved, or an opening count names it
-const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id))`;
+// it moved, or an opening count or a pick order names it
+const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id) OR EXISTS (SELECT 1 FROM pick_order_lines o WHERE o.product_id = p.id))`;
 
-/** Every product with its stock across all warehouses. `used`: it has stock history or is being counted, so it stays, and so does its base unit. */
+/** Every product with its stock across all warehouses. `used`: it has stock history, or a count or pick order names it, so it stays, and so does its base unit. */
 export async function listProducts(tx: Tx) {
   return (await tx.query(
     `SELECT p.id, p.sku, p.name, p.category, p.base_uom, p.width_mm, p.depth_mm, p.height_mm, p.weight_kg, p.lot_control, p.expiry_control,
@@ -64,7 +64,7 @@ export async function updateProduct(tx: Tx, id: string, input: ProductInput, act
 export async function deleteProduct(tx: Tx, id: string, actor: string) {
   const [product] = await load(tx, 'id', [id], true);
   if (!product) throw httpError(404, 'ไม่พบสินค้านี้');
-  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติสต็อกหรืออยู่ในใบนับแล้ว ลบไม่ได้`);
+  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติสต็อก หรืออยู่ในใบนับหรือใบเบิกแล้ว ลบไม่ได้`);
   await tx.query('DELETE FROM products WHERE id = $1', [id]);
   await auditAll(tx, 'delete', [{ before: product, after: null }], actor);
   return { ok: true };
@@ -116,7 +116,7 @@ export async function importProducts(tx: Tx, input: { rows?: SheetRow[]; save?: 
 
 // ───────────────────────────── one record, checked ─────────────────────────────
 
-const BASE_FIXED = (p: Product) => `${p.sku} มีสต็อกหรือใบนับเป็น ${p.baseUom} แล้ว เปลี่ยนหน่วยนับหลักไม่ได้`;
+const BASE_FIXED = (p: Product) => `${p.sku} มีสต็อก ใบนับ หรือใบเบิกเป็น ${p.baseUom} แล้ว เปลี่ยนหน่วยนับหลักไม่ได้`;
 
 /** The checked, normalised product, or an error that names the field. */
 function complete(input: ProductInput, id: string): Product {
