@@ -3,6 +3,7 @@
 
 import { $, api, esc, fmt } from './common.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
+import { forgetTicks, pickAmount, restoreTicks, saveTicks } from './walk.js';
 import { pageUrl } from './warehouses.js';
 
 const REASON = { expired: 'หมดอายุแล้ว', closed: 'ช่องปิดอยู่' };
@@ -58,21 +59,14 @@ export function orderPanel(stage) {
   }
 
   // ───────────────────────── one order ─────────────────────────
-  // What was ticked stays ticked on this device, also when the phone reloads the page. A stop whose goods changed is a new stop.
-  const tickKey = () => `awm.picked.${plan.order.id}`;
-  const nameOf = (stop) => `${stop.locationId} ${stop.picks.map((p) => `${p.sku}/${p.lotNo}/${p.qty}`).join(' ')}`;
-  const readTicks = () => { try { return new Set(JSON.parse(localStorage.getItem(tickKey()) ?? '[]')); } catch { return new Set(); } };
-
-  /** In the unit the order asked for when it comes out whole: 20 CASE, not 240 PCS. */
   function amount(p) {
-    const packs = p.qty / p.perOrderUom;
-    return p.orderUom !== p.uom && Number.isInteger(packs) ? `${fmt(packs)} ${esc(p.orderUom)}<div class="muted small">${fmt(p.qty)} ${esc(p.uom)}</div>` : `${fmt(p.qty)} ${esc(p.uom)}`;
+    const { qty, uom, base } = pickAmount(p);
+    return `${fmt(qty)} ${esc(uom)}${base ? `<div class="muted small">${fmt(base.qty)} ${esc(base.uom)}</div>` : ''}`;
   }
 
   function drawPlan(next) {
     plan = next;
-    const ticks = readTicks();
-    for (const s of plan.stops) s.done = ticks.has(nameOf(s));
+    restoreTicks(plan);
     const { order, stops, short, skipped } = plan;
     const moved = movedEarlier(stops);
     $('#order').innerHTML = `
@@ -109,7 +103,7 @@ export function orderPanel(stage) {
       if (e.details?.key) drawPlan(e.details); else button.disabled = false;
       return say(e.message);
     }
-    localStorage.removeItem(tickKey());
+    forgetTicks({ order });
     leave();
     const search = new URLSearchParams(location.search);
     search.delete('order');
@@ -123,7 +117,7 @@ export function orderPanel(stage) {
     if (tick === undefined) return;
     plan.stops[tick].done = e.target.checked;
     e.target.closest('li').classList.toggle('done', e.target.checked);
-    localStorage.setItem(tickKey(), JSON.stringify(plan.stops.filter((s) => s.done).map(nameOf)));
+    saveTicks(plan);
     drawTicks();
   });
   $('#order').addEventListener('click', (e) => {

@@ -7,11 +7,14 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.char
 export const ROLES = ['viewer', 'operator', 'manager', 'admin'];
 export const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 
+// The same number, written with 12 digits (UPC-A) or with a zero in front (EAN-13): scanners differ.
+const digits = (code) => (/^0\d{12}$/.test(code ?? '') ? code.slice(1) : code);
 /** The product and unit a scanned barcode or typed SKU names, or null. A pack's barcode names the pack. */
 export function findProduct(products, code) {
+  const scanned = digits(code);
   for (const product of products) {
-    if (product.barcode === code || product.sku === code.toUpperCase()) return { product, uom: product.base_uom };
-    const pack = product.packs.find((k) => k.barcode === code);
+    if (digits(product.barcode) === scanned || product.sku === code.toUpperCase()) return { product, uom: product.base_uom };
+    const pack = product.packs.find((k) => digits(k.barcode) === scanned);
     if (pack) return { product, uom: pack.uom };
   }
   return null;
