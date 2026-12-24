@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · สต็อกตั้งต้น</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/opening.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>สต็อกตั้งต้น</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="page">
+    <p id="msg" class="msg" role="status"></p>
+
+    <section id="start" class="none" hidden>
+      <h2>ไม่มีใบนับที่เปิดอยู่</h2>
+      <ol class="steps">
+        <li><b>นำเข้าไฟล์</b> บอกว่าช่องไหนมีอะไร เท่าไร</li>
+        <li><b>เดินนับจริง</b> ใส่ยอดที่นับได้ทีละช่อง ใช้มือถือได้</li>
+        <li><b>ยืนยันยอด</b> ยอดที่นับได้จึงเป็นสต็อกในระบบ</li>
+      </ol>
+      <button type="button" class="need-manager" data-import>นำเข้าจาก Excel</button>
+      <p class="wait">หัวหน้าคลังเป็นคนนำเข้าไฟล์ แล้วรายการที่ต้องนับจะขึ้นที่นี่</p>
+    </section>
+
+    <section id="counting" hidden>
+      <div class="card progress">
+        <div class="progress-head">
+          <div><b id="done"></b> <span id="about" class="muted small"></span></div>
+          <button type="button" id="confirm" class="need-manager">ยืนยันยอด</button>
+        </div>
+        <div class="meter full"><i id="bar"></i></div>
+        <div id="filters" class="filters" role="group" aria-label="แสดงเฉพาะ"></div>
+      </div>
+      <div class="page-head">
+        <div class="find">
+          <input id="filter" type="search" placeholder="ค้นหาช่อง, SKU, ชื่อ หรือ Lot" aria-label="ค้นหาในใบนับ">
+        </div>
+        <div class="page-actions">
+          <button type="button" id="found" class="ghost">+ พบของนอกไฟล์</button>
+          <button type="button" class="ghost need-manager" data-import>นำเข้าเพิ่ม</button>
+          <button type="button" id="cancel" class="ghost need-manager">ยกเลิกใบนับ</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="lines"></table></div>
+      <p id="more" class="more"></p>
+    </section>
+
+    <section id="confirmed" class="card" hidden></section>
+  </main>
+
+  <script type="module" src="/opening.js"></script>
+</body>
+</html>

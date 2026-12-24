@@ -1,13 +1,4 @@
 /* The product register. Colours come from style.css. */
-.page-head { align-items: center; flex-wrap: wrap; }
-.find { display: flex; align-items: center; gap: 12px; flex: 1 1 300px; }
-#filter { max-width: 420px; }
-#count { white-space: nowrap; }
-.page-actions { display: flex; gap: 8px; }
-#msg { min-height: 0; margin: 0 0 10px; } #msg:empty { display: none; }
-
-.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.table-wrap:has(table:empty) { display: none; }
 #list th, #list td { padding: 9px 12px; vertical-align: top; }
 #list th { background: #fafbfc; white-space: nowrap; }
 #list tbody tr:last-child td { border-bottom: 0; }
@@ -17,10 +8,6 @@
 #list .size, #list .num { white-space: nowrap; }
 #list td .chip { margin: 0 4px 0 0; vertical-align: 0; white-space: nowrap; }
 #list td button { padding: 2px 10px; font-size: 13px; }
-.none { text-align: center; padding: 64px 20px; background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; }
-.none h2 { margin: 0 0 6px; font-size: 18px; } .none p { margin: 0; color: var(--muted); }
-
-dialog.product { width: min(680px, 94vw); }
 dialog.product h3 { margin: 8px 0 0; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 14px; }
 .form .row.sku-name { grid-template-columns: 1fr 2fr; }
 .form .row.four { grid-template-columns: repeat(4, 1fr); }
@@ -33,17 +20,6 @@ dialog.product h3 { margin: 8px 0 0; text-transform: none; letter-spacing: 0; co
 .checks input { width: auto; }
 #add-pack { justify-self: start; padding: 3px 10px; font-size: 13px; }
 .dialog-actions .danger { margin-right: auto; background: #fff; color: var(--danger); border-color: var(--line); }
-
-.drop { display: grid; justify-items: center; gap: 10px; padding: 32px 20px; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bg); text-align: center; }
-.drop.over { border-color: var(--accent); background: #e8eefb; }
-.drop p { margin: 0; }
-.tally { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 10px; }
-.tally b { font-size: 18px; } .tally .bad b { color: var(--danger); }
-.rows { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
-.rows th { position: sticky; top: 0; background: #fafbfc; }
-.rows th, .rows td { padding: 6px 10px; }
-.rows td:nth-child(2) { white-space: nowrap; }
-.rows .error { color: var(--danger); }
 
 @media (max-width: 700px) {
   .form .row.three { align-items: end; }

@@ -12,6 +12,7 @@ import { emptyCells, type CellMove } from './stock.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
+import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -45,6 +46,8 @@ const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503':
 const PG_MESSAGE: [RegExp, string][] = [
   [/^insufficient free stock/, 'สต็อกที่ว่างให้เบิกไม่พอ (Lot / สถานะต้องตรงกัน)'],
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
+  [/^location (\S+) is under an opening count/, 'ช่อง $1 อยู่ในใบนับสต็อกตั้งต้น ยืนยันยอดก่อนจึงรับของเข้าได้'],
+  [/opening_counts_(one_open|warehouse_id_no_key)/, 'มีคนอื่นเพิ่งเริ่มใบนับของคลังนี้ โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
   [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
@@ -209,6 +212,16 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
   app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>
     emptyCells(tx, uuidParam(c, 'id'), (await body<{ moves?: CellMove[] }>(c)).moves, me.email)));
+
+  // ───────────── opening stock: import (manager) → count on the floor (operator) → confirm (manager) ─────────────
+  app.get('/api/warehouses/:id/opening', (c) => reply(c, 'operator', (tx) => getOpening(tx, uuidParam(c, 'id'))));
+  // Called twice by the page, like the product import: preview, then save = true.
+  app.post('/api/warehouses/:id/opening/import', (c) => reply(c, 'manager', async (tx, me) => importOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/opening/lines', (c) => reply(c, 'operator', async (tx, me) => addFoundLine(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.put('/api/warehouses/:id/opening/counts', (c) => reply(c, 'operator', async (tx, me) => saveCounts(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/opening/lines/:lineId', (c) => reply(c, 'manager', (tx, me) => removeLine(tx, uuidParam(c, 'id'), uuidParam(c, 'lineId'), me.email)));
+  app.post('/api/warehouses/:id/opening/confirm', (c) => reply(c, 'manager', async (tx, me) => confirmOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/opening', (c) => reply(c, 'manager', (tx, me) => cancelOpening(tx, uuidParam(c, 'id'), me.email)));
 
   app.get('/api/templates', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query(
