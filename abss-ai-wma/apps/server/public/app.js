@@ -270,7 +270,7 @@ async function select(id) {
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
-      ${d.stock.length ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button>' : ''}
+      ${d.stock.length ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button><button data-act="transfer" class="need-operator">โอนจากช่องนี้</button>' : ''}
       <button data-act="capacity" class="need-manager">แก้ความจุ</button>
       <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
       ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split" class="need-manager">แบ่งเป็น 2 ช่อง</button>' : ''}
@@ -290,7 +290,7 @@ async function select(id) {
     if (!act) return;
     const msg = $('#detail-msg');
     try {
-      if (act === 'receive' || act === 'pick') return openMove(act, d);
+      if (['receive', 'pick', 'transfer'].includes(act)) return openMove(act, d);
       if (act === 'capacity') {
         const capForm = el.querySelector('#cap-form');
         capForm.hidden = false;
@@ -329,7 +329,7 @@ function syncMoveFields({ keepUnit = false } = {}) {
   const p = state.products.find((x) => x.sku === moveForm.sku.value);
   moveForm.lotNo.required = type === 'receive' && Boolean(p?.lot_control);
   moveForm.expiryDate.required = type === 'receive' && Boolean(p?.expiry_control);
-  moveForm.querySelector('[data-for="expiry"]').hidden = type === 'pick';
+  moveForm.querySelector('[data-for="expiry"]').hidden = type !== 'receive'; // goods already here keep their own date
   if (p && !keepUnit) moveForm.uom.innerHTML = [p.base_uom, ...p.uoms].map((u) => `<option>${u}</option>`).join('');
   const hint = $('#fifo-hint');
   hint.hidden = type !== 'pick';
@@ -337,7 +337,34 @@ function syncMoveFields({ keepUnit = false } = {}) {
   $('#putaway-hint').hidden = type !== 'receive';
   moveForm.fromCode.required = moveForm.toCode.required = type === 'transfer';
   submitLabel();
+  showSource();
 }
+
+// A transfer shows what is in the source cell; a click fills in the product and its Lot.
+let sourceShown = '';
+async function showSource({ fresh = false } = {}) {
+  const code = moveForm.type.value === 'transfer' ? moveForm.fromCode.value.trim().toUpperCase() : '';
+  if (code === sourceShown && !fresh) return;
+  sourceShown = code;
+  const el = $('#source');
+  const cell = [...state.cells.values()].find((c) => c.loc.code === code);
+  const stock = cell ? (await api(`/api/locations/${cell.loc.id}`).catch(() => null))?.stock : null;
+  if (sourceShown !== code) return; // another cell was typed meanwhile
+  el.hidden = !stock;
+  if (!stock) return;
+  const goods = stock.filter((s) => s.stock_status === 'good');
+  el.innerHTML = goods.length ? `<span class="muted small">ในช่องนี้มี แตะเพื่อเลือก</span>${goods.map((s) => `<button type="button" class="ghost" data-sku="${esc(s.sku)}" data-lot="${esc(s.lot_no)}">${esc(s.sku)} · ${s.lot_no ? `Lot ${esc(s.lot_no)}` : 'ไม่มี Lot'} · ${fmt(s.qty)} ${esc(s.base_uom)}</button>`).join('')}`
+    : '<span class="muted small">ช่องนี้ว่าง</span>';
+}
+$('#source').addEventListener('click', (e) => {
+  const { sku, lot } = e.target.dataset;
+  if (sku === undefined) return;
+  moveForm.sku.value = sku;
+  moveForm.lotNo.value = lot;
+  syncMoveFields();
+  moveForm.qty.focus();
+});
+
 moveForm.type.addEventListener('change', () => syncMoveFields());
 moveForm.sku.addEventListener('change', () => syncMoveFields());
 moveForm.addEventListener('input', () => { avoid.clear(); dropPlan(); syncMoveFields({ keepUnit: true }); });
@@ -468,6 +495,7 @@ function openMove(type, loc) {
   moveForm.type.value = type;
   if (type === 'receive') moveForm.toCode.value = loc.code;
   else moveForm.fromCode.value = loc.code;
+  if (type === 'transfer') moveForm.toCode.value = '';
   const first = loc.stock?.[0];
   // an empty cell suggests a product that is counted in the cell's own capacity unit (cans for a can stack)
   const fits = state.products.find((p) => p.base_uom === loc.capacity_uom || p.uoms.includes(loc.capacity_uom));
@@ -504,14 +532,17 @@ moveForm.addEventListener('submit', async (e) => {
     return;
   }
   try {
-    await api('/api/movements', { method: 'POST', body: JSON.stringify({
+    const saved = await api('/api/movements', { method: 'POST', body: JSON.stringify({
       warehouseId: state.warehouse.id, type: f.type, sku: f.sku, qty: Number(f.qty), uom: f.uom,
       fromCode: f.type === 'receive' ? undefined : f.fromCode, toCode: f.type === 'pick' ? undefined : f.toCode,
-      lotNo: f.lotNo, expiryDate: f.expiryDate, refDoc: f.refDoc,
+      lotNo: f.lotNo, expiryDate: f.type === 'receive' ? f.expiryDate : undefined, refDoc: f.refDoc,
     }) });
     msg.className = 'msg ok';
-    msg.textContent = `บันทึกแล้ว: ${f.sku} ${f.qty} ${f.uom}`;
+    msg.textContent = f.type === 'transfer'
+      ? `โอนแล้ว: ${f.sku} ${f.qty} ${f.uom}${saved.lotNo ? ` Lot ${saved.lotNo}` : ''} จาก ${saved.fromCode} ไป ${saved.toCode}`
+      : `บันทึกแล้ว: ${f.sku} ${f.qty} ${f.uom}`;
     await reload();
+    showSource({ fresh: true });
     const code = (f.type === 'pick' ? f.fromCode : f.toCode).trim().toUpperCase();
     const target = [...state.cells.values()].find((c) => c.loc.code === code);
     if (target) state.selected = target.loc.id;
