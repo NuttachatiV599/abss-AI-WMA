@@ -23,7 +23,17 @@
 .line .remove { padding: 4px 0; background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1.3; }
 .line .remove:hover { color: var(--danger); }
 
+/* the Lots a line can take (lot-picker.js) */
+.lots { position: fixed; inset: auto; margin: 0; padding: 4px; width: min(340px, 92vw); max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); box-shadow: 0 8px 28px rgba(16, 29, 58, .2); }
+.lots [role="option"] { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 8px; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.lots [role="option"].active, .lots [role="option"]:hover { background: #e8eefb; }
+.lots .rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+.lots .small { grid-column: 2 / 4; } .lots b { overflow-wrap: anywhere; }
+.lots .chip { margin: 0 0 0 4px; vertical-align: 0; background: #e3f5e9; color: #11723a; }
+.lots p { margin: 0; padding: 8px 10px; }
+
 @media (max-width: 700px) {
+  .lots [role="option"] { padding: 10px; }
   .orders, .orders tbody { display: block; } .orders thead { display: none; }
   .orders tr { display: grid; gap: 6px; padding: 12px; border-bottom: 1px solid var(--line); } .orders td { padding: 0; border: 0; }
   .orders .do { text-align: left; display: flex; gap: 8px; } .orders .do button, .orders .do a { min-height: 40px; display: inline-flex; align-items: center; font-size: 14px; }

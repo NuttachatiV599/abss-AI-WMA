@@ -9,7 +9,7 @@ import {
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
 import { requireTrace } from './goods.ts';
-import { pickFifo } from './pick.ts';
+import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { emptyCells, type CellMove } from './stock.ts';
@@ -219,6 +219,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // Pick a quantity and let FIFO choose the cells. Called twice by the page: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/pick', (c) => reply(c, 'operator', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // What the Lot box of a pick order suggests.
+  app.get('/api/warehouses/:id/lots', (c) => reply(c, 'operator', (tx) => listLots(tx, uuidParam(c, 'id'), c.req.query('sku') ?? '')));
 
   // ───────────── pick orders: several products, one walk, one confirmation ─────────────
   app.get('/api/warehouses/:id/orders', (c) => reply(c, 'operator', (tx) => listOrders(tx, uuidParam(c, 'id'))));

@@ -57,6 +57,23 @@ export function takeFifo<B extends Pick<Balance, 'code' | 'status' | 'lot_no' | 
   return { taken, skipped, left };
 }
 
+export interface Lot { lotNo: string; receivedDate: string; expiryDate: string | null; free: number; cells: number }
+
+/** The Lots of one product that can be picked, in the order FIFO takes them: the same rows and rules a pick uses. */
+export async function listLots(tx: Tx, warehouseId: string, sku: string): Promise<{ sku: string; uom: string; lots: Lot[] }> {
+  const product = (await tx.query('SELECT id, sku, base_uom FROM products WHERE sku = $1', [sku.trim().toUpperCase()])).rows[0];
+  if (!product) throw httpError(404, 'ไม่พบสินค้านี้');
+  const lots = new Map<string, Lot>();
+  for (const b of await freeStock(tx, warehouseId, [product.id])) {
+    if (!b.lot_no || b.expired || b.status !== 'active') continue;
+    const lot = lots.get(b.lot_no) ?? { lotNo: b.lot_no, receivedDate: b.received, expiryDate: b.expiry_date, free: 0, cells: 0 };
+    lot.free = round(lot.free + b.free);
+    lot.cells += 1;
+    lots.set(b.lot_no, lot);
+  }
+  return { sku: product.sku, uom: product.base_uom, lots: [...lots.values()] };
+}
+
 export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, actor: string): Promise<PickPlan> {
   const { product, baseQty: wanted, lotNo, refDoc } = await readGoods(tx, input);
 

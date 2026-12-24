@@ -35,6 +35,16 @@ before(async () => {
 });
 after(close);
 
+test('the Lots to choose from, in the order FIFO takes them', async () => {
+  const lots = async (sku: string, email = OPERATOR) => call('GET', `/api/warehouses/${warehouseId}/lots?sku=${sku}`, undefined, email);
+  const nail = (await lots('nail')).body;
+  assert.deepEqual([nail.uom, ...nail.lots.map((l: any) => [l.lotNo, l.receivedDate, l.free, l.cells])], ['PCS', ['OLD', '2026-08-01', 10, 1], ['NEW', '2026-11-01', 10, 1]]);
+  assert.deepEqual((await lots('GLUE')).body.lots.map((l: any) => l.lotNo), ['G1'], 'an expired Lot is not offered');
+  assert.equal((await lots('NOPE')).status, 404);
+  assert.equal((await lots('NAIL', 'viewer@test.local')).status, 403);
+  assert.equal((await lots('NAIL', 'boss@test.local')).status, 404, 'another company');
+});
+
 test('one walk for all products: FIFO chooses the cells, the walk orders them', async () => {
   const { id, no } = await create([{ sku: 'nail', qty: 1.2, uom: 'BOX' }, { sku: 'GLUE', qty: 4 }], { refDoc: 'SO-1', note: 'ส่งบ่าย' });
   const res = await plan(id);
