@@ -15,6 +15,7 @@ export async function loadProfiles(tx: Tx): Promise<Map<string, LocationProfile>
 export function toTemplate(r: Record<string, any>): RackTemplate {
   return {
     id: r.id, code: r.code, rackType: r.rack_type, bays: r.bays, levels: r.levels,
+    rows: r.rows, rowGapMm: r.row_gap_mm,
     positionsPerCell: r.positions_per_cell, bayWidthsMm: r.bay_widths_mm, levelHeightsMm: r.level_heights_mm,
     depthMm: r.depth_mm, defaultProfileId: r.default_profile_id, cellOverrides: r.cell_overrides,
     locationCodePattern: r.location_code_pattern,
@@ -24,7 +25,7 @@ export function toTemplate(r: Record<string, any>): RackTemplate {
 export function toRack(r: Record<string, any>): Rack {
   return {
     id: r.id, rowNo: r.row_no, bayStart: r.bay_start, posXMm: r.pos_x_mm, posYMm: r.pos_y_mm,
-    posZMm: r.pos_z_mm, rotationDeg: r.rotation_deg,
+    posZMm: r.pos_z_mm, rotationDeg: r.rotation_deg, cellFilter: r.cell_filter,
   };
 }
 
@@ -96,6 +97,10 @@ export async function updateLocation(tx: Tx, id: string, changes: Record<string,
 /** Writes a regeneration plan. One statement per kind of change, so a warehouse of thousands of cells stays fast. */
 export async function applyPlan(tx: Tx, warehouseId: string, plan: RegenerationPlan): Promise<void> {
   if (!plan.ok) throw new Error('refusing to apply a plan with conflicts');
+  // Retire first: a cell that starts again needs its code free.
+  if (plan.retire.length > 0) {
+    await tx.query("UPDATE locations SET status = 'retired', rack_id = NULL WHERE id = ANY($1)", [plan.retire.map((l) => l.id)]);
+  }
   await insertRows(tx, 'locations', plan.create.map((spec) => ({ warehouse_id: warehouseId, ...toColumns(spec) })));
 
   const byColumns = new Map<string, Record<string, unknown>[]>();
@@ -108,9 +113,6 @@ export async function applyPlan(tx: Tx, warehouseId: string, plan: RegenerationP
     await tx.query(
       `UPDATE locations l SET ${key.split(',').map((c) => `${c} = v.${c}`).join(', ')}
          FROM jsonb_populate_recordset(NULL::locations, $1::jsonb) v WHERE l.id = v.id`, [JSON.stringify(rows)]);
-  }
-  if (plan.retire.length > 0) {
-    await tx.query("UPDATE locations SET status = 'retired', rack_id = NULL WHERE id = ANY($1)", [plan.retire.map((l) => l.id)]);
   }
 }
 

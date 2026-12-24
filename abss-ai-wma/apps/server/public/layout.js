@@ -3,7 +3,10 @@
 // The page edits one document { racks, areas } in warehouse millimetres (x right, y up, origin at the floor
 // corner, as in the database). Every change is a new document: undo is the previous one, and the whole
 // document is saved to the warehouse's draft. The server checks it on every save; nothing touches the live
-// cells until "เผยแพร่ผัง".
+// cells until "เผยแพร่ผัง". Starting from a published layout works the same way: its copy becomes the draft.
+//
+// A rack is a grid of cells, rows × bays × levels, named "row.bay.level". Its cellFilter says which of them it has:
+// that is how single cells are deleted, brought back, or taken out and placed elsewhere under their old code.
 
 import { $, api, esc, fmt } from './common.js';
 import { gate, openPage } from './shell.js';
@@ -19,6 +22,8 @@ const state = {
   draft: null, published: null, revision: null, check: null,
   doc: { racks: [], areas: [] }, past: [], future: [],
   selected: null,
+  picked: new Set(),               // cells of the selected rack
+  stock: new Map(),                // "zone.row.bay.level" → quantity in the live cell
   mode: { kind: 'select' },        // select · draw (area) · place (templateId)
   ghost: null,                     // the rack about to be placed
   drag: null,                      // { kind, preview, … } while the pointer is down
@@ -30,18 +35,45 @@ const svg = $('#plan');
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const two = (n) => String(n).padStart(2, '0');
 const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
-const templateSize = (t) => ({ w: sum(t.bayWidthsMm), d: t.depthMm });
+const rowPitch = (t) => t.depthMm + t.rowGapMm;
+const templateSize = (t) => ({ w: sum(t.bayWidthsMm), d: t.rows * rowPitch(t) - t.rowGapMm });
+
+/** Every cell of the template, bottom-left first; `present` says whether this rack has it. Same rule as rackCells() in location-core. */
+function gridOf(t, filter = null) {
+  const listed = new Set(filter?.cells);
+  const cells = [];
+  for (let row = 1; row <= t.rows; row++) {
+    for (let bay = 1, x = 0; bay <= t.bays; x += t.bayWidthsMm[bay - 1], bay++) {
+      for (let level = 1; level <= t.levels; level++) {
+        const key = `${row}.${bay}.${level}`;
+        cells.push({ key, row, bay, level, x, y: (row - 1) * rowPitch(t), w: t.bayWidthsMm[bay - 1], d: t.depthMm, present: !filter || listed.has(key) === (filter.mode === 'only') });
+      }
+    }
+  }
+  return cells;
+}
+const cellsOf = (rack) => gridOf(state.templates.get(rack.templateId), rack.cellFilter).filter((c) => c.present);
+
+/** The part of the rack's own frame that its cells cover. */
+function spanOf(rack) {
+  const { w, d } = templateSize(state.templates.get(rack.templateId));
+  const cells = rack.cellFilter ? cellsOf(rack) : [];
+  if (cells.length === 0) return { x: 0, y: 0, w, d };
+  const x = Math.min(...cells.map((c) => c.x)), y = Math.min(...cells.map((c) => c.y));
+  return { x, y, w: Math.max(...cells.map((c) => c.x + c.w)) - x, d: Math.max(...cells.map((c) => c.y + c.d)) - y };
+}
 
 /** The floor box of a rack or an area: lower-left corner and size. Same maths as rackBox() in location-core. */
 function boxOf(item) {
   if (!item.templateId) return { x: item.posXMm, y: item.posYMm, w: item.widthMm, h: item.lengthMm };
-  const { w, d } = templateSize(state.templates.get(item.templateId));
-  const [dx, dy] = cornerOffset(item.rotationDeg, w, d);
-  const upright = item.rotationDeg % 180 === 0;
-  return { x: item.posXMm + dx, y: item.posYMm + dy, w: upright ? w : d, h: upright ? d : w };
+  return onFloor(item, spanOf(item));
 }
-/** From the rack's own corner (its pivot) to the lower-left corner of the floor it covers. */
-const cornerOffset = (deg, w, d) => ({ 0: [0, 0], 90: [-d, 0], 180: [-w, -d], 270: [0, -w] })[deg];
+/** A box in the rack's own frame, turned around the rack's corner (its pivot) and put on the floor. */
+function onFloor(rack, { x, y, w, d }) {
+  const [cx, cy] = { 0: [x, y], 90: [-y - d, x], 180: [-x - w, -y - d], 270: [y, -x - w] }[rack.rotationDeg];
+  const upright = rack.rotationDeg % 180 === 0;
+  return { x: rack.posXMm + cx, y: rack.posYMm + cy, w: upright ? w : d, h: upright ? d : w };
+}
 
 /** The same item with the lower-left corner of its box at (x, y). */
 function moveTo(item, x, y) {
@@ -96,7 +128,7 @@ function travel(from, to) {
   if (state[from].length === 0) return;
   state[to].push(state.doc);
   state.doc = state[from].pop();
-  if (!find(state.selected)) state.selected = null;
+  if (!find(state.selected)) select(null);
   changed();
 }
 function changed() {
@@ -105,10 +137,20 @@ function changed() {
   render();
 }
 const change = (item) => commit(replaceItem(state.doc, item));
+function select(id) {
+  if (id !== state.selected) state.picked = new Set();
+  state.selected = id;
+}
 
-function nextRow(zoneId) {
-  const used = new Set(state.doc.racks.filter((r) => r.zoneId === zoneId).map((r) => r.rowNo));
-  for (let n = 1; n <= 99; n++) if (!used.has(n)) return n;
+const rowsOf = (rack) => state.templates.get(rack.templateId).rows;
+/** The first free row number with room for the whole block after it. */
+function nextRow(zoneId, templateId) {
+  const used = new Set(state.doc.racks.filter((r) => r.zoneId === zoneId).flatMap((r) => Array.from({ length: rowsOf(r) }, (_, i) => r.rowNo + i)));
+  const { rows } = state.templates.get(templateId);
+  for (let n = 1, free = 0; n <= 99; n++) {
+    free = used.has(n) ? 0 : free + 1;
+    if (free === rows) return n - rows + 1;
+  }
   return 99;
 }
 function newRack(templateId, center) {
@@ -117,33 +159,82 @@ function newRack(templateId, center) {
     return a.kind === 'zone' && center.x >= b.x && center.x <= b.x + b.w && center.y >= b.y && center.y <= b.y + b.h;
   });
   const zoneId = taped?.zoneId ?? $('#zone').value;
-  const rack = { id: crypto.randomUUID(), zoneId, templateId, rowNo: nextRow(zoneId), bayStart: 1, posXMm: 0, posYMm: 0, posZMm: 0, rotationDeg: 0 };
+  const rack = { id: crypto.randomUUID(), zoneId, templateId, rowNo: nextRow(zoneId, templateId), bayStart: 1, posXMm: 0, posYMm: 0, posZMm: 0, rotationDeg: 0, cellFilter: null };
   const b = boxOf(rack);
   const at = snapBox({ ...b, x: center.x - b.w / 2, y: center.y - b.h / 2 });
   return moveTo(rack, at.x, at.y);
 }
 function duplicate(item) {
   const b = boxOf(item);
-  const copy = { ...item, id: crypto.randomUUID(), ...(item.templateId ? { rowNo: nextRow(item.zoneId) } : {}) };
+  const copy = { ...item, id: crypto.randomUUID(), ...(item.templateId ? { rowNo: nextRow(item.zoneId, item.templateId) } : {}) };
   // the next row goes beside the long side
   const next = b.w >= b.h ? moveTo(copy, b.x, b.y + b.h) : moveTo(copy, b.x + b.w, b.y);
-  state.selected = next.id;
+  select(next.id);
   change(next);
 }
 function remove(id) {
-  state.selected = null;
+  select(null);
   commit(removeItem(state.doc, id));
 }
 
-const rackName = (r) => `${zoneOf(r.zoneId)?.code ?? '?'}-${two(r.rowNo)}`;
-const nameOf = (i) => (i.templateId ? `แถว ${rackName(i)}` : i.kind === 'zone' ? `เส้นโซน ${zoneOf(i.zoneId)?.code}` : i.name || 'ทางเดิน');
-function cellCount(t) {
-  let n = 0;
-  for (let bay = 1; bay <= t.bays; bay++) for (let level = 1; level <= t.levels; level++) {
-    n += t.cellOverrides.find((o) => o.bay === bay && o.level === level)?.positions ?? t.positionsPerCell;
-  }
-  return n;
+
+// ───────────────────────── single cells ─────────────────────────
+/** The same rack with these cells there or gone; null when none would be left. */
+function withCells(rack, keys, present) {
+  const filter = rack.cellFilter ?? { mode: 'except', cells: [] };
+  const list = new Set(filter.cells);
+  for (const key of keys) if (present === (filter.mode === 'only')) list.add(key); else list.delete(key);
+  const next = { ...rack, cellFilter: list.size === 0 && filter.mode === 'except' ? null : { mode: filter.mode, cells: [...list].sort() } };
+  return cellsOf(next).length > 0 ? next : null;
 }
+function setCells(rack, keys, present) {
+  const next = withCells(rack, keys, present);
+  if (!next) return remove(rack.id);
+  state.picked = new Set();
+  change(next);
+}
+/** Racks move whole uprights: picking one level takes the levels above and below it along. */
+function detachable(rack) {
+  const bays = new Set([...state.picked].map((key) => key.split('.', 2).join('.')));
+  return cellsOf(rack).filter((c) => bays.has(`${c.row}.${c.bay}`)).map((c) => c.key);
+}
+/** Takes the picked cells out as a piece of their own. Row and bay numbers stay, so codes and stock stay too. */
+function detach(rack) {
+  const keys = detachable(rack);
+  const rest = withCells(rack, keys, false);
+  if (keys.length === 0 || !rest) return;
+  const piece = { ...rack, id: crypto.randomUUID(), cellFilter: { mode: 'only', cells: keys } };
+  const placed = besides(piece, boxOf(rack));
+  select(placed.id);
+  commit(replaceItem(replaceItem(state.doc, rest), placed));
+}
+/** Beside the box, on the first side with free floor; above it when there is none, for the person to move. */
+function besides(piece, box) {
+  const b = boxOf(piece), gap = 500;
+  const { width_mm: W, length_mm: L } = state.warehouse;
+  const spots = [[b.x, box.y + box.h + gap], [b.x, box.y - gap - b.h], [box.x + box.w + gap, b.y], [box.x - gap - b.w, b.y]];
+  const taken = state.doc.racks.map(boxOf);
+  const free = ([x, y]) => x >= 0 && y >= 0 && x + b.w <= W && y + b.h <= L
+    && !taken.some((o) => x < o.x + o.w && o.x < x + b.w && y < o.y + o.h && o.y < y + b.h);
+  return moveTo(piece, ...(spots.find(free) ?? spots[0]));
+}
+const slotKey = (rack, c) => `${zoneOf(rack.zoneId)?.code}.${rack.rowNo + c.row - 1}.${rack.bayStart + c.bay - 1}.${c.level}`;
+const stockIn = (rack, c) => state.stock.get(slotKey(rack, c)) ?? 0;
+function cellCode(rack, c) {
+  const parts = [zoneOf(rack.zoneId)?.code ?? '?', two(rack.rowNo + c.row - 1), two(rack.bayStart + c.bay - 1)];
+  if (state.templates.get(rack.templateId).rackType !== 'floor_bulk') parts.push(two(c.level));
+  return parts.join('-');
+}
+
+const rowName = (r, row) => `${zoneOf(r.zoneId)?.code ?? '?'}-${two(r.rowNo + row - 1)}`;
+function rackName(r) {
+  const rows = r.cellFilter ? cellsOf(r).map((c) => c.row) : [1, rowsOf(r)];
+  const [first, last] = [Math.min(...rows), Math.max(...rows)];
+  return Number.isFinite(first) ? rowName(r, first) + (last > first ? ` ถึง ${two(r.rowNo + last - 1)}` : '') : rowName(r, 1);
+}
+const nameOf = (i) => (i.templateId ? `แถว ${rackName(i)}` : i.kind === 'zone' ? `เส้นโซน ${zoneOf(i.zoneId)?.code}` : i.name || 'ทางเดิน');
+const cellCount = (t, filter) => sum(gridOf(t, filter).filter((c) => c.present)
+  .map((c) => t.cellOverrides.find((o) => o.bay === c.bay && o.level === c.level)?.positions ?? t.positionsPerCell));
 
 // ───────────────────────── saving ─────────────────────────
 const saver = {
@@ -203,7 +294,7 @@ function showStatus(text, kind = '') {
   el.className = `chip ${kind}`;
   el.textContent = text ?? (saver.dirty ? 'มีการแก้ไขที่ยังไม่บันทึก'
     : state.draft ? `ร่างเวอร์ชัน ${state.draft.version} · บันทึกแล้ว`
-      : state.published ? `ผังที่ใช้อยู่ เวอร์ชัน ${state.published.version}` : 'ยังไม่มีผัง');
+      : state.published ? `ผังที่ใช้อยู่ เวอร์ชัน ${state.published.version} · แก้ได้เลย ระบบจะเก็บเป็นร่าง` : 'ยังไม่มีผัง');
   const hasDraft = Boolean(state.draft) || saver.dirty;
   $('#undo').disabled = state.past.length === 0;
   $('#redo').disabled = state.future.length === 0;
@@ -279,17 +370,33 @@ function drawArea(a, cls, px) {
 }
 
 function drawRack(r, cls, px) {
-  const t = state.templates.get(r.templateId);
-  const { w, d } = templateSize(t);
-  let x = 0;
-  const bays = t.bayWidthsMm.slice(0, -1).map((bw) => { x += bw; return `<line class="rack-bay" x1="${x}" x2="${x}" y1="${-d}" y2="0"/>`; });
+  // seen from above, the levels of one bay are one box
+  const tops = new Map();
+  for (const c of gridOf(state.templates.get(r.templateId), r.cellFilter)) {
+    const top = tops.get(`${c.row}.${c.bay}`) ?? { ...c, present: false, picked: false };
+    top.present ||= c.present;
+    top.picked ||= r.id === state.selected && state.picked.has(c.key);
+    tops.set(`${c.row}.${c.bay}`, top);
+  }
+  const span = spanOf(r);
+  const box = (c, cls) => `<rect class="${cls}" data-bay="${c.row}.${c.bay}" x="${c.x}" y="${-c.y - c.d}" width="${c.w}" height="${c.d}"/>`;
+  const cells = [...tops.values()].map((c) => (c.present ? box(c, `rack-cell ${c.picked ? 'picked' : ''}`)
+    : cls.includes('selected') && r.cellFilter?.mode === 'except' ? box(c, `rack-hole ${c.picked ? 'picked' : ''}`) : ''));
+  const rows = [...new Set([...tops.values()].filter((c) => c.present).map((c) => c.row))];
+  const strip = (row) => {
+    const own = [...tops.values()].filter((c) => c.present && c.row === row);
+    const x = Math.min(...own.map((c) => c.x));
+    return { x, y: own[0].y, w: Math.max(...own.map((c) => c.x + c.w)) - x, d: own[0].d };
+  };
   // Drawn unrotated at the rack's own corner, then turned: exactly how location-core places its cells.
   // The solid edge is where bay numbering starts.
   return `<g class="${cls}" data-id="${r.id}">
     <g transform="translate(${r.posXMm} ${sy(r.posYMm)}) rotate(${-r.rotationDeg})">
-      <rect class="rack-shape" x="0" y="${-d}" width="${w}" height="${d}" stroke-width="${cls.includes('selected') ? 3 : 1.5}"/>
-      ${bays.join('')}<rect class="rack-first" x="0" y="${-d}" width="${Math.min(5 * px, w / 8)}" height="${d}"/>
-    </g>${boxText('rack-label', rackName(r), boxOf(r), 13 * px)}</g>`;
+      <rect class="rack-grab" x="${span.x}" y="${-span.y - span.d}" width="${span.w}" height="${span.d}"/>
+      ${cells.join('')}
+      ${rows.map((row) => { const s = strip(row); return `<rect class="rack-first" x="${s.x}" y="${-s.y - s.d}" width="${Math.min(5 * px, s.w / 8)}" height="${s.d}"/>`; }).join('')}
+      <rect class="rack-outline" x="${span.x}" y="${-span.y - span.d}" width="${span.w}" height="${span.d}" stroke-width="${cls.includes('selected') ? 3 : 1.5}"/>
+    </g>${rows.map((row) => boxText('rack-label', rowName(r, row), onFloor(r, strip(row)), 13 * px)).join('')}</g>`;
 }
 
 function boxText(cls, text, b, size) {
@@ -345,14 +452,17 @@ svg.addEventListener('pointerdown', (ev) => {
   const start = { from: p, client: [ev.clientX, ev.clientY], pointerId: ev.pointerId };
   const handle = ev.target.dataset.handle;
   const id = ev.target.closest('[data-id]')?.dataset.id;
+  const bay = ev.target.dataset.bay;
   svg.setPointerCapture(ev.pointerId);
   if (ev.button === 1) state.drag = { ...start, kind: 'pan', view: state.view };
   else if (ev.button !== 0) return;
   else if (state.mode.kind === 'draw') state.drag = { ...start, kind: 'draw', id: crypto.randomUUID() };
   else if (handle) state.drag = { ...start, kind: 'resize', item: find(state.selected), handle };
   else if (id) {
-    state.selected = id;
-    state.drag = { ...start, kind: 'move', item: find(id) };
+    // the second click on a rack picks a cell in it; so does Ctrl + click
+    const again = state.selected === id;
+    select(id);
+    state.drag = { ...start, kind: 'move', item: find(id), bay: again || ev.ctrlKey || ev.metaKey ? bay : undefined, more: ev.ctrlKey || ev.metaKey || ev.shiftKey };
     render();
   } else state.drag = { ...start, kind: 'pan', view: state.view, deselect: true };
 });
@@ -396,7 +506,7 @@ window.addEventListener('pointerup', (ev) => {
   if (state.mode.kind === 'place') {
     if (!state.ghost || !overBoard(ev)) return; // released on the card: stay armed, the next click places it
     const rack = state.ghost;
-    state.selected = rack.id;
+    select(rack.id);
     state.ghost = null;
     if (!ev.shiftKey) setMode({ kind: 'select' });
     return change(rack);
@@ -404,12 +514,13 @@ window.addEventListener('pointerup', (ev) => {
   const d = state.drag;
   if (!d || d.pointerId !== ev.pointerId) return;
   state.drag = null;
-  if (d.deselect && !d.moved) state.selected = null;
+  if (d.deselect && !d.moved) select(null);
+  if (d.bay && !d.moved) pickBay(d.item, d.bay, d.more);
   if (d.kind === 'draw') {
     setMode({ kind: 'select' });
     const area = d.preview && find(d.id, d.preview);
     if (!area || area.widthMm < MIN_AREA || area.lengthMm < MIN_AREA) return render();
-    state.selected = d.id;
+    select(d.id);
   }
   if (d.preview) commit(d.preview);
   else render();
@@ -451,11 +562,11 @@ document.addEventListener('keydown', (ev) => {
   const run = (action) => { ev.preventDefault(); action(); };
   if (command && ev.code === 'KeyZ') return run(() => (ev.shiftKey ? travel('future', 'past') : travel('past', 'future')));
   if (command && ev.code === 'KeyY') return run(() => travel('future', 'past'));
-  if (ev.code === 'Escape') return run(() => { state.selected = null; setMode({ kind: 'select' }); render(); });
+  if (ev.code === 'Escape') return run(() => { if (state.picked.size > 0) state.picked = new Set(); else select(null); setMode({ kind: 'select' }); render(); });
   if (!item) return;
   if (command && ev.code === 'KeyD') return run(() => duplicate(item));
   if (command) return;
-  if (ev.code === 'Delete' || ev.code === 'Backspace') return run(() => remove(item.id));
+  if (ev.code === 'Delete' || ev.code === 'Backspace') return run(() => (state.picked.size > 0 ? setCells(item, state.picked, false) : remove(item.id)));
   if (ev.code === 'KeyR' && item.templateId) return run(() => change(rotated(item, (item.rotationDeg + 90) % 360)));
   const n = NUDGE[ev.code];
   if (n && (ev.target === svg || ev.target === document.body)) run(() => change({ ...item, posXMm: item.posXMm + n[0] * step(), posYMm: item.posYMm + n[1] * step() }));
@@ -471,18 +582,20 @@ function setMode(mode) {
 }
 const zoneOptions = (current) => state.zones.map((z) => `<option value="${z.id}" ${z.id === current ? 'selected' : ''}>${esc(z.code)} · ${esc(z.name)}</option>`).join('');
 
+/** A template seen from above, row 1 at the bottom as on the plan. */
+const topView = (t) => gridOf({ ...t, levels: 1 }).map((c) =>
+  `<rect class="rack-shape" x="${c.x}" y="${templateSize(t).d - c.y - c.d}" width="${c.w}" height="${c.d}" vector-effect="non-scaling-stroke"/>`).join('');
+
 function renderPalette() {
   const zone = $('#zone').value;
   $('#zone').innerHTML = zoneOptions(zone);
   const noZone = state.zones.length === 0;
   $('#racks').innerHTML = [...state.templates.values()].map((t) => {
     const { w, d } = templateSize(t);
-    let x = 0;
-    const lines = t.bayWidthsMm.slice(0, -1).map((bw) => { x += bw; return `<line class="rack-bay" x1="${x}" x2="${x}" y1="0" y2="${d}" vector-effect="non-scaling-stroke"/>`; });
     const unused = t.deletable && !state.doc.racks.some((r) => r.templateId === t.id);
     return `<div class="card-slot"><button class="card-rack" data-template="${t.id}" ${noZone ? 'disabled' : ''}>
-      <b>${esc(t.code)}</b><span class="muted small">${fmt(w / 1000)} × ${fmt(d / 1000)} ม. · ${t.levels} ชั้น · ${cellCount(t)} ช่อง</span>
-      <svg viewBox="0 0 ${w} ${d}"><rect class="rack-shape" width="${w}" height="${d}" vector-effect="non-scaling-stroke"/>${lines.join('')}</svg></button>
+      <b>${esc(t.code)}</b><span class="muted small">${fmt(w / 1000)} × ${fmt(d / 1000)} ม. · ${t.rows > 1 ? `${t.rows} แถว` : `${t.levels} ชั้น`} · ${cellCount(t)} ช่อง</span>
+      <svg viewBox="0 0 ${w} ${d}">${topView(t)}</svg></button>
       ${unused ? `<button class="card-remove" data-remove="${t.id}" aria-label="ลบแบบ ${esc(t.code)}" title="ลบแบบนี้ (ยังไม่ถูกใช้)">×</button>` : ''}</div>`;
   }).join('') || '<p class="muted">ยังไม่มี Template</p>';
   $('[data-draw="zone"]').disabled = noZone;
@@ -499,7 +612,7 @@ $('#racks').addEventListener('click', (ev) => {
   const card = ev.target.closest('.card-rack');
   if (!card || ev.detail !== 0) return;
   const rack = newRack(card.dataset.template, { x: state.view.x + state.view.w / 2, y: sy(state.view.y + state.view.h / 2) });
-  state.selected = rack.id;
+  select(rack.id);
   change(rack);
 });
 for (const b of document.querySelectorAll('[data-draw]')) {
@@ -545,7 +658,8 @@ function readTemplate() {
     rackType: f.rackType.value, code: f.code.value, name: f.name.value,
     bayWidthsMm: uneven ? wholeNumbers(f.bayWidths.value) : same(f.bays, f.bayWidth),
     levelHeightsMm: floor ? [Number(f.levelHeight.value)] : uneven ? wholeNumbers(f.levelHeights.value) : same(f.levels, f.levelHeight),
-    depthMm: Number(f.depth.value), capacityQty: Number(f.capacityQty.value), capacityUom: f.capacityUom.value,
+    depthMm: Number(f.depth.value), rows: floor ? Number(f.rows.value) : 1, rowGapMm: floor && Number(f.rows.value) > 1 ? Number(f.rowGap.value) : 0,
+    capacityQty: Number(f.capacityQty.value), capacityUom: f.capacityUom.value,
     maxStackLayers: floor ? optional(f.maxStackLayers) : null, maxWeightKg: floor ? null : optional(f.maxWeightKg),
   };
 }
@@ -568,6 +682,9 @@ function syncTemplateForm(ev) {
   show(f.levelHeight, floor || !uneven);
   show(f.bayWidths, uneven);
   show(f.levelHeights, uneven && !floor);
+  show(f.rows, floor);
+  show(f.rowGap, floor && Number(f.rows.value) > 1);
+  $('#depth-label').textContent = floor ? 'ลึกต่อแถว (มม.)' : 'ลึก (มม.)';
   show(f.maxStackLayers, floor);
   show(f.maxWeightKg, !floor);
   $('#height-label').textContent = floor ? 'กองสูงสุด (มม.)' : 'สูงต่อชั้น (มม.)';
@@ -576,22 +693,25 @@ function syncTemplateForm(ev) {
 
 function previewTemplate() {
   const t = readTemplate();
-  const valid = [...t.bayWidthsMm, ...t.levelHeightsMm, t.depthMm].every((n) => Number.isInteger(n) && n > 0);
+  const valid = [...t.bayWidthsMm, ...t.levelHeightsMm, t.depthMm, t.rows].every((n) => Number.isInteger(n) && n > 0) && t.rows <= 50 && Number.isInteger(t.rowGapMm) && t.rowGapMm >= 0;
   if (!valid || !t.bayWidthsMm.length || !t.levelHeightsMm.length) { $('#template-preview').innerHTML = '<p class="muted small">ใส่ขนาดให้ครบเพื่อดูตัวอย่าง</p>'; return; }
-  const w = sum(t.bayWidthsMm), h = sum(t.levelHeightsMm);
-  const cells = t.bayWidthsMm.length * t.levelHeightsMm.length;
+  t.bays = t.bayWidthsMm.length;
+  const { w, d } = templateSize(t);
+  const h = sum(t.levelHeightsMm);
+  const cells = t.rows * t.bays * t.levelHeightsMm.length;
   // one drawing per side, each filling its own frame
-  const side = (title, rows, height) => {
+  const figure = (title, height, shapes) => `<figure><svg viewBox="0 0 ${w} ${height}" preserveAspectRatio="xMidYMax meet">${shapes}</svg><figcaption>${title}</figcaption></figure>`;
+  const front = (rows, height) => {
     let y = height;
     const boxes = rows.map((rh) => {
       y -= rh;
       let x = 0;
       return t.bayWidthsMm.map((bw) => { x += bw; return `<rect class="rack-shape" x="${x - bw}" y="${y}" width="${bw}" height="${rh}" vector-effect="non-scaling-stroke"/>`; }).join('');
     });
-    return `<figure><svg viewBox="0 0 ${w} ${height}" preserveAspectRatio="xMidYMax meet">${boxes.join('')}</svg><figcaption>${title}</figcaption></figure>`;
+    return boxes.join('');
   };
-  $('#template-preview').innerHTML = `${side('มุมบน', [t.depthMm], t.depthMm)}${side('ด้านหน้า', t.levelHeightsMm, h)}
-    <p class="small">รวม ${fmt(w / 1000)} × ${fmt(t.depthMm / 1000)} ม. สูง ${fmt(h / 1000)} ม. · ${fmt(cells)} ช่อง${t.capacityQty > 0 && t.capacityUom ? ` · เก็บได้ ${fmt(cells * t.capacityQty)} ${esc(t.capacityUom.toUpperCase())}` : ''}</p>`;
+  $('#template-preview').innerHTML = `${figure(t.rows > 1 ? 'มุมบน (แถวแรกอยู่ล่าง)' : 'มุมบน', d, topView(t))}${figure('ด้านหน้า', h, front(t.levelHeightsMm, h))}
+    <p class="small">รวม ${fmt(w / 1000)} × ${fmt(d / 1000)} ม. สูง ${fmt(h / 1000)} ม. · ${t.rows > 1 ? `${t.rows} แถว × ${t.bays} ช่อง = ` : ''}${fmt(cells)} ช่อง${t.capacityQty > 0 && t.capacityUom ? ` · เก็บได้ ${fmt(cells * t.capacityQty)} ${esc(t.capacityUom.toUpperCase())}` : ''}</p>`;
 }
 templateForm.addEventListener('input', syncTemplateForm);
 templateForm.addEventListener('submit', async (ev) => {
@@ -630,14 +750,20 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 // ───────────────────────── right panel ─────────────────────────
 function renderPanel() {
   const item = find(state.selected, state.doc);
+  // drawn afresh on every click: a long row keeps its scroll, and the keyboard its place
+  const { scrollLeft = 0, scrollTop = 0 } = $('.cells') ?? {};
+  const focused = document.activeElement?.dataset?.cell;
   $('#inspector').innerHTML = !item ? HELP : item.templateId ? rackForm(item) : areaForm(item);
+  $('.cells')?.scrollTo(scrollLeft, scrollTop);
+  if (focused) $(`[data-cell="${focused}"]`)?.focus({ preventScroll: true });
   $('#check').innerHTML = checkList();
 }
 
 const HELP = `<h3>วิธีใช้</h3><dl class="keys">
   <dt>ลากพื้นว่าง</dt><dd>เลื่อนผัง</dd><dt>ล้อเมาส์</dt><dd>ย่อ / ขยาย</dd>
+  <dt>คลิกโครงซ้ำ</dt><dd>เลือกช่องในโครง (<kbd>Ctrl</kbd> เลือกหลายช่อง)</dd>
   <dt><kbd>R</kbd></dt><dd>หมุนโครงที่เลือก 90°</dd><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>ทำสำเนาเป็นแถวถัดไป</dd>
-  <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>ขยับทีละกริด</dd><dt><kbd>Delete</kbd></dt><dd>ลบ</dd>
+  <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>ขยับทีละกริด</dd><dt><kbd>Delete</kbd></dt><dd>ลบโครง หรือเฉพาะช่องที่เลือก</dd>
   <dt><kbd>Alt</kbd> + ลาก</dt><dd>วางอิสระ ไม่เกาะกริด</dd></dl>`;
 
 const number = (name, label, value, min) => `<label>${label} <input name="${name}" type="number" step="1" ${min === undefined ? '' : `min="${min}"`} value="${value}" required></label>`;
@@ -645,8 +771,7 @@ const number = (name, label, value, min) => `<label>${label} <input name="${name
 function rackForm(r) {
   const t = state.templates.get(r.templateId);
   const b = boxOf(r);
-  const z = zoneOf(r.zoneId)?.code ?? '?';
-  const bay = (n) => `${z}-${two(r.rowNo)}-${two(n)}`;
+  const cells = cellsOf(r);
   return `<h3>แถว ${esc(rackName(r))}</h3><form class="form" data-item="${r.id}">
     <label>Template <select name="templateId">${[...state.templates.values()].map((x) => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${esc(x.code)}</option>`).join('')}</select></label>
     <label>โซน <select name="zoneId">${zoneOptions(r.zoneId)}</select></label>
@@ -654,8 +779,46 @@ function rackForm(r) {
     <div class="rotate" role="group" aria-label="หมุน">${[0, 90, 180, 270].map((deg) =>
       `<button type="button" data-rotate="${deg}" aria-pressed="${r.rotationDeg === deg}">${deg}°</button>`).join('')}</div>
     <div class="row">${number('boxX', 'ระยะจากซ้าย (มม.)', b.x)}${number('boxY', 'ระยะจากล่าง (มม.)', b.y)}</div>
-    <p class="muted small">กินพื้นที่ ${fmt(b.w)} × ${fmt(b.h)} มม. · รหัส ${esc(bay(r.bayStart))} ถึง ${esc(bay(r.bayStart + t.bays - 1))} · ${cellCount(t)} ช่อง<br>แถบสีเข้มที่ปลายโครงคือฝั่งช่องแรก</p>
-    <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบ</button></div></form>`;
+    <p class="muted small">กินพื้นที่ ${fmt(b.w)} × ${fmt(b.h)} มม. · ${cells.length ? `รหัส ${esc(cellCode(r, cells[0]))} ถึง ${esc(cellCode(r, cells.at(-1)))} · ` : ''}${cellCount(t, r.cellFilter)} ช่อง<br>แถบสีเข้มที่ปลายโครงคือฝั่งช่องแรก</p>
+    ${cellPicker(r, t)}
+    <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบทั้งโครง</button></div></form>`;
+}
+
+/** The rack's cells as buttons: a floor block from above, a rack from the front. */
+function cellPicker(r, t) {
+  const floor = t.rackType === 'floor_bulk';
+  const line = floor ? 'row' : 'level';
+  // a piece taken out of a rack shows only its own cells; the rest belong to the rack it came from
+  const cells = gridOf(t, r.cellFilter).filter((c) => c.present || r.cellFilter?.mode === 'except');
+  const lines = [...new Set(cells.map((c) => c[line]))].reverse(); // first one at the bottom, as on the plan
+  const button = (c) => {
+    const qty = c.present ? stockIn(r, c) : 0;
+    const code = cellCode(r, c);
+    const hint = !c.present ? `${code} ไม่อยู่ในโครงนี้` : qty ? `${code} มีสินค้า ${fmt(qty)}` : code;
+    return `<button type="button" data-cell="${c.key}" class="cell ${c.present ? '' : 'gone'} ${qty ? 'stocked' : ''}" aria-pressed="${state.picked.has(c.key)}" aria-label="${esc(hint)}" title="${esc(hint)}">${two(r.bayStart + c.bay - 1)}</button>`;
+  };
+  const picked = cells.filter((c) => state.picked.has(c.key));
+  const here = picked.filter((c) => c.present), gone = picked.filter((c) => !c.present);
+  const qty = sum(here.map((c) => stockIn(r, c)));
+  const moving = detachable(r).length;
+  const total = cells.filter((c) => c.present).length;
+  return `<h4>ช่องในโครงนี้</h4>
+    <div class="cells">${lines.map((n) => `<div class="cell-line"><span>${floor ? `แถว ${two(r.rowNo + n - 1)}` : `ชั้น ${two(n)}`}</span>${cells.filter((c) => c[line] === n).map(button).join('')}</div>`).join('')}</div>
+    ${picked.length === 0 ? '<p class="muted small">คลิกช่องที่ต้องการลบ หรือย้ายไปวางที่อื่น <span class="dot"></span> = มีสินค้า</p>'
+      : `<p class="small">เลือก ${picked.length} ช่อง${qty ? ` · <b>มีสินค้า ${fmt(qty)}</b> ต้องย้ายสินค้าออกก่อนจึงเผยแพร่การลบได้` : ''}</p>
+    <div class="actions">
+      ${here.length ? `<button type="button" data-do="remove-cells">ลบ ${here.length} ช่อง</button>` : ''}
+      ${moving > 0 && moving < total ? `<button type="button" data-do="detach" title="รหัสช่องและสินค้าในระบบคงเดิม">แยก ${moving} ช่องไปวางที่อื่น</button>` : ''}
+      ${gone.length ? `<button type="button" data-do="restore-cells">คืน ${gone.length} ช่อง</button>` : ''}
+    </div>${moving > here.length && moving < total ? '<p class="muted small">ชั้นวางต้องย้ายทั้งช่องตั้งแต่พื้นถึงชั้นบน จึงรวมทุกชั้นของช่องนั้น</p>' : ''}`}`;
+}
+/** A click on the plan sees a bay from above, so it picks all its levels. */
+function pickBay(rack, bay, more) {
+  const keys = gridOf(state.templates.get(rack.templateId), rack.cellFilter).filter((c) => `${c.row}.${c.bay}` === bay).map((c) => c.key);
+  const was = keys.every((k) => state.picked.has(k));
+  const next = new Set(more ? state.picked : []);
+  for (const k of keys) if (was) next.delete(k); else next.add(k);
+  state.picked = next;
 }
 
 function areaForm(a) {
@@ -680,14 +843,23 @@ $('#inspector').addEventListener('change', (ev) => {
   if (name === 'templateId') {
     // keep the covered corner where it is, whatever the new size
     const b = boxOf(item);
-    return change(moveTo({ ...item, templateId: value }, b.x, b.y));
+    // cells taken out of the old template mean nothing in the new one
+    state.picked = new Set();
+    return change(moveTo({ ...item, templateId: value, cellFilter: null }, b.x, b.y));
   }
   change({ ...item, [name]: ev.target.type === 'number' ? Number(value) : value });
 });
 $('#inspector').addEventListener('click', (ev) => {
   const item = find(ev.target.closest('form')?.dataset.item, state.doc);
   if (!item) return;
-  const { rotate, do: action } = ev.target.dataset;
+  const { rotate, do: action, cell } = ev.target.dataset;
+  if (cell) {
+    if (!state.picked.delete(cell)) state.picked.add(cell);
+    return render();
+  }
+  if (action === 'remove-cells') setCells(item, state.picked, false);
+  if (action === 'restore-cells') setCells(item, state.picked, true);
+  if (action === 'detach') detach(item);
   if (rotate !== undefined) change(rotated(item, Number(rotate)));
   if (action === 'duplicate') duplicate(item);
   if (action === 'remove') remove(item.id);
@@ -700,7 +872,8 @@ function checkList() {
   const list = issues.map((i) => `<li class="${i.level}"><button data-focus="${i.ids[0]}">
     <b>${esc(i.ids.map((id) => find(id, state.doc)).filter(Boolean).map(nameOf).join(' และ '))}</b> ${esc(i.message)}</button></li>`);
   const conflicts = c.changes?.conflictCount
-    ? `<p class="msg err">มีสินค้าอยู่ใน ${c.changes.conflictCount} ช่องที่จะหายไป ย้ายสินค้าออกก่อน: ${codes(c.changes.conflicts.map((x) => `${x.code} (${fmt(x.stockQty)})`), c.changes.conflictCount)}</p>` : '';
+    ? `<p class="msg err">มีสินค้าอยู่ใน ${c.changes.conflictCount} ช่องที่จะหายไป ย้ายสินค้าออกก่อน: ${codes(c.changes.conflicts.map((x) => `${x.code} (${fmt(x.stockQty)})`), c.changes.conflictCount)}</p>
+      <button type="button" data-empty>ย้ายสินค้าออกจากช่องเหล่านี้…</button>` : '';
   return `<h3>ตรวจผัง</h3>${list.length ? `<ul class="issues">${list.join('')}</ul>` : ''}${conflicts}
     ${!list.length && !conflicts ? '<p class="msg ok">ไม่พบปัญหา เผยแพร่ได้</p>' : ''}
     ${c.changes ? `<p class="muted small">ผังนี้มี ${fmt(c.changes.cells)} ช่อง</p>` : ''}`;
@@ -708,13 +881,71 @@ function checkList() {
 const codes = (list, count) => esc(list.slice(0, 8).join(', ')) + (count > 8 ? ` และอีก ${count - 8} ช่อง` : '');
 
 $('#check').addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-empty]')) return emptyCells().catch((e) => showStatus(e.message, 'blocked'));
   const id = ev.target.closest('[data-focus]')?.dataset.focus;
   if (!id || !find(id)) return;
-  state.selected = id;
+  focusOn(id);
+});
+function focusOn(id) {
+  select(id);
   const b = boxOf(find(id));
   setView(b.x + b.w / 2 - state.view.w / 2, sy(b.y + b.h / 2) - state.view.h / 2, state.view.w);
   render();
-});
+}
+
+/**
+ * Deleting a cell that holds goods starts with the goods: pick where each cell's go, and they are transferred now.
+ * Offers live cells that stay in this plan, empty ones first, each big enough and used once.
+ */
+async function emptyCells() {
+  await saver.flush();
+  const { conflicts } = state.check.changes;
+  const live = await api(`/api/warehouses/${state.warehouse.id}/scene`);
+  const kept = new Set(state.doc.racks.flatMap((r) => cellsOf(r).map((c) => slotKey(r, c))));
+  const leaving = new Set(conflicts.map((c) => c.code));
+  const targets = live.locations
+    .filter((l) => l.status === 'active' && !leaving.has(l.code) && kept.has(`${l.zone_code}.${l.row_no}.${l.bay_no}.${l.level_no}`))
+    .map((l) => ({ ...l, free: (l.capacity_qty ?? 0) - (l.qty_in_capacity_uom ?? 0) }));
+  const from = new Map(live.locations.map((l) => [l.code, l]));
+  const used = new Set();
+  const suggest = (code) => {
+    const source = from.get(code);
+    const fit = source && targets.find((l) => l.occupancy === 'empty' && !used.has(l.code) && l.capacity_uom === source.capacity_uom && l.free >= source.qty_in_capacity_uom);
+    if (fit) used.add(fit.code);
+    return fit?.code ?? '';
+  };
+  const amount = (l) => (l?.qty_in_capacity_uom != null ? `${fmt(l.qty_in_capacity_uom)} ${l.capacity_uom ?? ''}` : '');
+  ask({
+    title: 'ย้ายสินค้าออกก่อนลบช่อง',
+    body: `<p>ระบบจะบันทึกการโอนสินค้า<b>ทันที</b> แยกจากร่างผัง และต้องย้ายของจริงตามนี้</p>
+      <div class="empty-cells">${conflicts.map((c) => `<label><span><b>${esc(c.code)}</b> <span class="muted">${esc(amount(from.get(c.code)))}</span></span>
+        <input data-from="${esc(c.code)}" list="targets" value="${esc(suggest(c.code))}" placeholder="ช่องปลายทาง" autocomplete="off"></label>`).join('')}</div>
+      <datalist id="targets">${targets.filter((l) => l.free > 0).map((l) => `<option value="${esc(l.code)}">ว่าง ${fmt(l.free)} ${esc(l.capacity_uom ?? '')}</option>`).join('')}</datalist>
+      <p class="muted small">เว้นว่างไว้ได้ถ้ายังไม่ย้ายช่องนั้น</p>`,
+    ok: 'โอนสินค้า',
+    action: async () => {
+      const moves = [...document.querySelectorAll('#confirm [data-from]')].filter((i) => i.value.trim()).map((i) => ({ fromCode: i.dataset.from, toCode: i.value.trim().toUpperCase() }));
+      if (moves.length === 0) throw new Error('เลือกช่องปลายทางอย่างน้อย 1 ช่อง');
+      const known = new Set(targets.map((l) => l.code));
+      const bad = moves.find((m) => !known.has(m.toCode));
+      if (bad) throw new Error(`${bad.toCode} รับสินค้าไม่ได้ เลือกช่องที่ใช้งานอยู่และยังอยู่ในผังนี้`);
+      // several cells may go into one, but not more than fits
+      for (const code of new Set(moves.map((m) => m.toCode))) {
+        const target = targets.find((l) => l.code === code);
+        const sources = moves.filter((m) => m.toCode === code).map((m) => from.get(m.fromCode));
+        if (target.capacity_qty && sources.every((s) => s?.capacity_uom === target.capacity_uom && s.qty_in_capacity_uom != null)
+          && sum(sources.map((s) => s.qty_in_capacity_uom)) > target.free) throw new Error(`${code} ว่างแค่ ${fmt(target.free)} ${target.capacity_uom} ไม่พอ`);
+      }
+      await api(`/api/warehouses/${state.warehouse.id}/empty-cells`, { method: 'POST', body: JSON.stringify({ moves }) });
+      state.stock = stockMap((await api(base())).stock);
+      $('#confirm').close();
+      saver.dirty = true; // same plan, checked again against the new stock
+      await saver.flush();
+      render();
+    },
+  });
+}
+const stockMap = (rows) => new Map(rows.map((s) => [`${s.zone}.${s.row}.${s.bay}.${s.level}`, s.qty]));
 
 // ───────────────────────── top bar ─────────────────────────
 $('#undo').addEventListener('click', () => travel('past', 'future'));
@@ -759,7 +990,7 @@ $('#publish').addEventListener('click', async () => {
     return ask({ title: 'ยังเผยแพร่ไม่ได้', body: '<p>แก้รายการสีแดงใน “ตรวจผัง” ด้านขวาก่อน</p>' });
   }
   const lines = [
-    `สร้างช่องใหม่ ${fmt(c.create)} ช่อง`, `ปลดช่องที่ไม่มีในผัง ${fmt(c.retire)} ช่อง (ไม่มีสินค้า)`, `ย้ายตำแหน่ง ${fmt(c.moved)} ช่อง`,
+    `สร้างช่องใหม่ ${fmt(c.create)} ช่อง`, `ปลดช่องที่ไม่มีในผัง ${fmt(c.retire)} ช่อง (ไม่มีสินค้า)${c.retire ? `: ${codes(c.retired, c.retire)}` : ''}`, `ย้ายตำแหน่ง ${fmt(c.moved)} ช่อง`,
   ];
   ask({
     title: `เผยแพร่ผังเวอร์ชัน ${state.draft.version}?`,
@@ -782,12 +1013,25 @@ async function load() {
   const fresh = data.draft ? (i) => i : (i) => ({ ...i, id: crypto.randomUUID() }); // a draft is a copy, never the live rows
   Object.assign(state, {
     warehouse: data.warehouse, zones: data.zones, uoms: data.uoms, templates: new Map(data.templates.map((t) => [t.id, t])),
+    stock: stockMap(data.stock), picked: new Set(),
     draft: data.draft, published: data.published, revision: data.draft?.revision ?? null, check: data.check,
     doc: { racks: data.racks.map(fresh), areas: data.areas.map(fresh) }, past: [], future: [], selected: null, drag: null,
   });
   setMode({ kind: 'select' });
   renderPalette();
   render();
+}
+
+/** ?cell=F1.2.3.1 (zone.row.bay.level), the link from the 3D page: that cell, picked. */
+function openCell(slot) {
+  if (!slot) return;
+  for (const rack of state.doc.racks) {
+    const cell = cellsOf(rack).find((c) => slotKey(rack, c) === slot);
+    if (!cell) continue;
+    focusOn(rack.id);
+    state.picked = new Set([cell.key]);
+    return render();
+  }
 }
 
 async function boot() {
@@ -798,6 +1042,7 @@ async function boot() {
   state.warehouse = page.warehouse;
   await load();
   fit();
+  openCell(new URLSearchParams(location.search).get('cell'));
   new ResizeObserver(() => setView(state.view.x, state.view.y, state.view.w)).observe(svg);
 }
 boot().catch((e) => gate('โหลดผังไม่สำเร็จ', e.message));

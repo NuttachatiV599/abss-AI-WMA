@@ -91,7 +91,11 @@
       <div class="row three" data-even>
         <label>จำนวนช่องในแถว <input name="bays" type="number" min="1" max="99" value="3" required></label>
         <label>กว้างต่อช่อง (มม.) <input name="bayWidth" type="number" min="1" max="100000" value="1200" required></label>
-        <label>ลึก (มม.) <input name="depth" type="number" min="1" max="100000" value="1200" required></label>
+        <label><span id="depth-label"></span> <input name="depth" type="number" min="1" max="100000" value="1200" required></label>
+      </div>
+      <div class="row three">
+        <label>จำนวนแถว <input name="rows" type="number" min="1" max="50" value="1" required></label>
+        <label>ระยะห่างระหว่างแถว (มม.) <input name="rowGap" type="number" min="0" max="20000" value="0" required></label>
       </div>
       <div class="row three" data-even>
         <label data-rack>จำนวนชั้น <input name="levels" type="number" min="1" max="20" value="4" required></label>

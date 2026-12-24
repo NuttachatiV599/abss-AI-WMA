@@ -4,6 +4,7 @@
 // Rules (capacity, weight, stack layers, location type) come from the cell's profile.
 // A cell with several positions is cut along the depth for deep racks and along the width otherwise.
 
+import { cellsOf } from './cells.ts';
 import { formatCode, patternFor } from './code.ts';
 import type { LocationProfile, LocationSpec, Rack, RackTemplate, RackType } from './types.ts';
 
@@ -18,50 +19,47 @@ export interface GenerateInput {
 
 export function generateLocations({ template, rack, zoneCode, profiles }: GenerateInput): LocationSpec[] {
   assertTemplate(template);
-  const bayOffsets = runningSums(template.bayWidthsMm);
-  const levelOffsets = runningSums(template.levelHeightsMm);
   const deep = DEEP_RACKS.has(template.rackType);
   const out: LocationSpec[] = [];
 
-  for (let bay = 1; bay <= template.bays; bay++) {
-    for (let level = 1; level <= template.levels; level++) {
-      const override = template.cellOverrides.find((o) => o.bay === bay && o.level === level);
-      const profileId = override?.profileId ?? template.defaultProfileId;
-      const profile = profiles.get(profileId);
-      if (!profile) throw new Error(`profile ${profileId} not found for bay ${bay} level ${level}`);
+  for (const cell of cellsOf(rack, template)) {
+    const { bay, level } = cell;
+    const override = template.cellOverrides.find((o) => o.bay === bay && o.level === level);
+    const profileId = override?.profileId ?? template.defaultProfileId;
+    const profile = profiles.get(profileId);
+    if (!profile) throw new Error(`profile ${profileId} not found for bay ${bay} level ${level}`);
 
-      const positions = override?.positions ?? template.positionsPerCell;
-      const pattern = patternFor(template.locationCodePattern, positions);
-      const bayNo = rack.bayStart + bay - 1;
-      const cellWidth = template.bayWidthsMm[bay - 1];
-      const slices = split(deep ? template.depthMm : cellWidth, positions);
+    const positions = override?.positions ?? template.positionsPerCell;
+    const pattern = patternFor(template.locationCodePattern, positions);
+    const bayNo = rack.bayStart + bay - 1;
+    const rowNo = rack.rowNo + cell.row - 1;
+    const slices = split(deep ? cell.depthMm : cell.widthMm, positions);
 
-      slices.forEach(({ offset, size }, i) => {
-        const pos = i + 1;
-        out.push({
-          rackId: rack.id,
-          profileId,
-          code: formatCode(pattern, { zone: zoneCode, row: rack.rowNo, bay: bayNo, level, pos }),
-          zoneCode,
-          rowNo: rack.rowNo,
-          bayNo,
-          levelNo: level,
-          positionNo: pos,
-          locationType: profile.locationType,
-          localXMm: bayOffsets[bay - 1] + (deep ? 0 : offset),
-          localYMm: deep ? offset : 0,
-          localZMm: levelOffsets[level - 1],
-          widthMm: deep ? cellWidth : size,
-          depthMm: deep ? size : template.depthMm,
-          heightMm: template.levelHeightsMm[level - 1],
-          maxWeightKg: share(profile.maxWeightKg, positions),
-          capacityQty: share(profile.capacityQty, positions),
-          capacityUom: profile.capacityUom ?? null,
-          maxStackLayers: profile.maxStackLayers ?? null,
-          pickSequence: pickSequence(rack.rowNo, bayNo, level, pos),
-        });
+    slices.forEach(({ offset, size }, i) => {
+      const pos = i + 1;
+      out.push({
+        rackId: rack.id,
+        profileId,
+        code: formatCode(pattern, { zone: zoneCode, row: rowNo, bay: bayNo, level, pos }),
+        zoneCode,
+        rowNo,
+        bayNo,
+        levelNo: level,
+        positionNo: pos,
+        locationType: profile.locationType,
+        localXMm: cell.xMm + (deep ? 0 : offset),
+        localYMm: cell.yMm + (deep ? offset : 0),
+        localZMm: cell.zMm,
+        widthMm: deep ? cell.widthMm : size,
+        depthMm: deep ? size : cell.depthMm,
+        heightMm: cell.heightMm,
+        maxWeightKg: share(profile.maxWeightKg, positions),
+        capacityQty: share(profile.capacityQty, positions),
+        capacityUom: profile.capacityUom ?? null,
+        maxStackLayers: profile.maxStackLayers ?? null,
+        pickSequence: pickSequence(rowNo, bayNo, level, pos),
       });
-    }
+    });
   }
   return out;
 }
@@ -79,6 +77,10 @@ export function assertTemplate(t: RackTemplate): void {
   if (![...t.bayWidthsMm, ...t.levelHeightsMm, t.depthMm].every((n) => Number.isInteger(n) && n > 0)) {
     fail('sizes must be positive whole millimetres');
   }
+  if (!Number.isInteger(t.rows) || t.rows < 1 || t.rows > 50) fail('rows must be 1–50');
+  if (!Number.isInteger(t.rowGapMm) || t.rowGapMm < 0 || t.rowGapMm > 20_000) fail('row gap must be 0–20,000 mm');
+  // Rack codes and floor codes both name one row; a real rack that is several rows deep is several racks.
+  if (t.rows > 1 && t.rackType !== 'floor_bulk') fail('only floor blocks can have several rows');
   if (t.positionsPerCell < 1) fail('positionsPerCell must be at least 1');
   for (const o of t.cellOverrides) {
     if (o.bay < 1 || o.bay > t.bays || o.level < 1 || o.level > t.levels) fail(`override outside the rack: bay ${o.bay} level ${o.level}`);
@@ -93,11 +95,6 @@ export function split(length: number, n: number): { offset: number; size: number
     offset: i * base,
     size: i === n - 1 ? length - base * (n - 1) : base,
   }));
-}
-
-function runningSums(values: number[]): number[] {
-  let sum = 0;
-  return values.map((v) => { const at = sum; sum += v; return at; });
 }
 
 function share(value: number | null | undefined, n: number): number | null {

@@ -109,12 +109,13 @@ function buildScene(data) {
   }
 
   // one label per rack row: zone + row, above its first cell
-  const firstOfRack = new Map();
-  for (const loc of data.locations) if (!firstOfRack.has(loc.rack_id)) firstOfRack.set(loc.rack_id, loc);
-  for (const rack of data.racks) {
-    const loc = firstOfRack.get(rack.id);
-    if (!loc) continue;
-    const s = label(`${rack.zone_code}-${String(rack.row_no).padStart(2, '0')}`, 1.4);
+  const firstOfRow = new Map();
+  for (const loc of data.locations) {
+    const key = `${loc.rack_id} ${loc.row_no}`;
+    if (!(firstOfRow.get(key)?.local_x_mm <= loc.local_x_mm)) firstOfRow.set(key, loc);
+  }
+  for (const loc of firstOfRow.values()) {
+    const s = label(`${loc.zone_code}-${String(loc.row_no).padStart(2, '0')}`, 1.4);
     // before the first bay, along the rack's own direction
     const a = (loc.rotation_deg * Math.PI) / 180, off = loc.width_mm / 2000 + 1.4;
     s.position.set(loc.center.x - Math.cos(a) * off, 0.7, loc.center.z + Math.sin(a) * off);
@@ -263,6 +264,7 @@ async function select(id) {
       <button data-act="capacity" class="need-manager">แก้ความจุ</button>
       <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
       ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split" class="need-manager">แบ่งเป็น 2 ช่อง</button>' : ''}
+      <a class="button ghost need-manager" href="${pageUrl('/layout.html', state.warehouse)}&cell=${d.zone_code}.${d.row_no}.${d.bay_no}.${d.level_no}">ย้ายหรือลบช่องนี้ในผัง</a>
     </div>
     <form id="cap-form" class="form row" hidden>
       <input name="cap" type="number" min="0.001" step="any" value="${d.capacity_qty ?? ''}" aria-label="ความจุใหม่ (${d.capacity_uom ?? ''})">

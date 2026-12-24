@@ -14,7 +14,7 @@ const KINDS = {
 
 export interface TemplateInput {
   code?: string; name?: string; rackType?: string;
-  bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number;
+  bayWidthsMm?: number[]; levelHeightsMm?: number[]; depthMm?: number; rows?: number; rowGapMm?: number;
   capacityQty?: number; capacityUom?: string; maxWeightKg?: number | null; maxStackLayers?: number | null;
 }
 
@@ -39,6 +39,9 @@ export async function createTemplate(tx: Tx, input: TemplateInput, actor: string
   const [depthMm] = sizes([input.depthMm as number], 1, 'ความลึก');
   // Floor codes have no level, so two levels would print the same label.
   if (rackType === 'floor_bulk' && levelHeightsMm.length > 1) throw httpError(400, 'กองพื้นมีได้ 1 ชั้น (จำนวนชั้นที่ซ้อนให้ใส่ใน "ซ้อนได้กี่ชั้น")');
+  const rows = input.rows ?? 1;
+  const rowGapMm = input.rowGapMm ?? 0;
+  assertRows(rackType, rows, rowGapMm);
   const capacityQty = amount(input.capacityQty, 'ความจุต่อช่อง');
   const capacityUom = String(input.capacityUom ?? '').trim().toUpperCase();
   if (!/^[A-Z0-9]{1,12}$/.test(capacityUom)) throw httpError(400, 'ใส่หน่วยความจุ เช่น CAN, PALLET');
@@ -53,14 +56,14 @@ export async function createTemplate(tx: Tx, input: TemplateInput, actor: string
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
     [code, name, kind.storageMode, bayWidthsMm[0], depthMm, levelHeightsMm[0], maxWeightKg, capacityQty, capacityUom, maxStackLayers, kind.locationType])).rows[0].id;
   const template: Omit<RackTemplate, 'id'> = {
-    code, rackType, bays: bayWidthsMm.length, levels: levelHeightsMm.length, positionsPerCell: 1,
+    code, rackType, bays: bayWidthsMm.length, levels: levelHeightsMm.length, rows, rowGapMm, positionsPerCell: 1,
     bayWidthsMm, levelHeightsMm, depthMm, defaultProfileId: profileId, cellOverrides: [], locationCodePattern: kind.pattern,
   };
   assertTemplate({ ...template, id: '' });
   const id = (await tx.query(
-    `INSERT INTO rack_templates (code, name, rack_type, bays, levels, bay_widths_mm, level_heights_mm, depth_mm, default_profile_id, location_code_pattern)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-    [code, name, rackType, template.bays, template.levels, bayWidthsMm, levelHeightsMm, depthMm, profileId, kind.pattern])).rows[0].id;
+    `INSERT INTO rack_templates (code, name, rack_type, bays, levels, bay_widths_mm, level_heights_mm, depth_mm, rows, row_gap_mm, default_profile_id, location_code_pattern)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+    [code, name, rackType, template.bays, template.levels, bayWidthsMm, levelHeightsMm, depthMm, rows, rowGapMm, profileId, kind.pattern])).rows[0].id;
   await audit(tx, 'rack_template', id, 'create', null, { ...template, name, capacityQty, capacityUom, maxWeightKg, maxStackLayers }, actor);
   return (await listTemplates(tx, id))[0];
 }
@@ -78,6 +81,12 @@ export async function deleteTemplate(tx: Tx, id: string, actor: string) {
         AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.profile_id = p.id)`, [template.defaultProfileId, template.code]);
   await audit(tx, 'rack_template', id, 'delete', template, null, actor);
   return { ok: true };
+}
+
+export function assertRows(rackType: string, rows: number, rowGapMm: number): void {
+  if (!Number.isInteger(rows) || rows < 1 || rows > 50) throw httpError(400, 'จำนวนแถวต้องเป็น 1-50');
+  if (!Number.isInteger(rowGapMm) || rowGapMm < 0 || rowGapMm > 20_000) throw httpError(400, 'ระยะห่างระหว่างแถวต้องเป็น 0-20,000 มม.');
+  if (rows > 1 && rackType !== 'floor_bulk') throw httpError(400, 'หลายแถวในแบบเดียวใช้ได้กับกองพื้นเท่านั้น');
 }
 
 function sizes(list: number[] | undefined, max: number, what: string): number[] {

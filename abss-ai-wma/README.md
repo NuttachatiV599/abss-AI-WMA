@@ -58,6 +58,13 @@ What the app does today:
   draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
+- **Changing a published layout**: open the editor and edit; the published plan becomes the draft. Click a rack twice (or use the
+  cell buttons on the right) to pick single cells, then **ลบ** them, bring them back (**คืน**), or take them out and place them
+  elsewhere (**แยกไปวางที่อื่น**): a cell placed elsewhere keeps its code, id and stock. If a cell to delete still holds goods,
+  **ย้ายสินค้าออก** transfers them to cells you choose, through the ledger. "ย้ายหรือลบช่องนี้ในผัง" on the 3D page opens the editor at that cell.
+- **Floor blocks of several rows**: a กองพื้น template has a number of rows and the walkway between them; each row takes the next row
+  number (F1-04, F1-05, …). Changing it on the template page is refused if placed blocks would collide.
+
 - **Warehouses** (`/warehouses.html`): **+ เพิ่มคลัง** (หัวหน้าคลัง and up) asks for a code, a name and the floor size in metres, then
   opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
@@ -100,6 +107,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/005_users_roles.sql`, `db/bootstrap-admins.sql` | People, company memberships and roles; login and admin functions; platform admins from `AWM_ADMIN_EMAILS` |
 | `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
 | `db/migrations/006_layout_editor.sql`, `apps/server/src/layouts.ts`, `public/layout.*` | 2D Layout Editor: floor markings, one draft per warehouse, check and publish |
+| `db/migrations/008_rows_and_cells.sql`, `packages/location-core/src/cells.ts`, `apps/server/src/stock.ts` | Rows of a floor template, which cells a placed rack has, emptying cells before they are deleted |
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js`, `public/spreadsheet.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
@@ -110,7 +118,7 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 43 unit tests
+npm test                         # 47 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev

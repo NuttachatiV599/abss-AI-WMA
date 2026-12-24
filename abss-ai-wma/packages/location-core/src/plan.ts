@@ -45,6 +45,18 @@ export function planRegeneration(existing: readonly StoredLocation[], desired: r
   const have = new Map(existing.filter((e) => e.subCode === null).map((e) => [e.code, e]));
   const plan: RegenerationPlan = { create: [], update: [], retire: [], unchanged: 0, conflicts: [], ok: true };
 
+  // A cell merged into a neighbour that goes away has nothing left to be part of: it starts again on its own.
+  const restarted = new Set<StoredLocation>();
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  for (const loc of have.values()) {
+    const keeper = loc.status === 'merged' && loc.parentLocationId ? byId.get(loc.parentLocationId) : undefined;
+    if (keeper && !wanted.has(keeper.code) && wanted.has(loc.code)) {
+      have.delete(loc.code);
+      restarted.add(loc);
+    }
+  }
+  plan.retire.push(...restarted);
+
   for (const spec of desired) {
     const current = have.get(spec.code);
     if (!current) { plan.create.push(spec); continue; }
@@ -57,6 +69,7 @@ export function planRegeneration(existing: readonly StoredLocation[], desired: r
 
   for (const loc of existing) {
     // A split child lives as long as its parent's code is still wanted, and goes where the parent goes.
+    if (restarted.has(loc)) continue;
     const spec = wanted.get(codeWithoutSub(loc));
     if (spec) {
       if (loc.subCode === null) continue;
