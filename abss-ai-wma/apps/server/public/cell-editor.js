@@ -95,7 +95,7 @@ export async function openCellEditor(el, cell, { run, close, done }) {
     const back = restore && (restore.kind === 'split' ? `รวม ${list(restore.codes)} กลับเป็น ${list(restore.to)}` : `แยกกลับเป็น ${list(restore.to)}`);
     // the last two parts together are the whole cell again: that is one choice, not two
     const others = restore?.kind === 'split' && restore.codes.length === 2 ? [] : merges;
-    return `${restore ? `<div class="taps"><button type="button" class="tap" data-restore ${restore.inTheWay.length ? 'disabled' : ''}>${back}</button></div>
+    return `${restore ? `<div class="taps"><button type="button" class="tap" data-restore ${restore.inTheWay.length ? 'disabled' : ''}><span>${back}</span></button></div>
         ${restore.inTheWay.length ? `<p class="muted">${list(restore.inTheWay)} ยังมีของหรือปิดอยู่ ทำให้ว่างและเปิดใช้ก่อน</p>` : ''}` : ''}
       ${others.length ? `<h3>รวมกับช่องที่ติดกัน</h3><div class="taps">${others.map((m) => `<button type="button" class="tap" data-merge="${m.id}"><b class="mono">${esc(m.code)}</b></button>`).join('')}</div>` : ''}
       ${!restore && !others.length ? `<p>${cell.stock.length ? `${esc(cell.code)} ยังมีของอยู่ ย้ายออกก่อนจึงรวมได้` : 'ไม่มีช่องติดกันที่รวมได้ตอนนี้ ช่องข้าง ๆ ต้องว่าง เปิดใช้อยู่ และขนาดเท่ากันด้านที่ติดกัน'}</p>` : ''}`;
