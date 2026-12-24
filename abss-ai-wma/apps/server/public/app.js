@@ -355,8 +355,8 @@ function showPlan(result) {
   plan = result;
   const el = $('#plan');
   el.hidden = false;
-  el.innerHTML = `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot / รับเมื่อ</th><th class="num">หยิบ</th></tr></thead><tbody>
-    ${plan.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">${l.receivedDate}${l.expiryDate ? ` · หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(plan.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
+  el.innerHTML = `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot</th><th class="num">หยิบ</th></tr></thead><tbody>
+    ${plan.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">รับ ${l.receivedDate}${l.expiryDate ? `<br>หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(plan.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
     </tbody></table>
     ${plan.skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${fmt(s.qty)} ${esc(plan.uom)}: ${s.reason === 'expired' ? 'หมดอายุแล้ว' : 'ช่องปิดอยู่'}</p>`).join('')}`;
   state.matches = new Set(plan.lines.map((l) => l.locationId));
