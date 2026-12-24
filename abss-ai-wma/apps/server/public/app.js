@@ -4,7 +4,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, fmt, esc, api } from './common.js';
+import { $, fmt, esc, api, factorOf, findProduct } from './common.js';
+import { orderPanel } from './order-panel.js';
 import { gate, markCurrent, openPage } from './shell.js';
 import { openForm, pageUrl } from './warehouses.js';
 
@@ -188,6 +189,7 @@ $('#search').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('#q').value.trim();
   if (!q) return clearSearch();
+  if (!plan) unmark(); // a pick order's cells make way for what is searched
   const rows = await api(`/api/warehouses/${state.warehouse.id}/search?q=${encodeURIComponent(q)}`);
   state.matches = new Set(rows.map((r) => r.location_id));
   const qty = rows.reduce((s, r) => s + (r.qty ?? 0), 0);
@@ -196,7 +198,11 @@ $('#search').addEventListener('submit', async (e) => {
   applyHighlight();
   if (state.matches.size === 1) select([...state.matches][0]);
 });
-$('#clear').addEventListener('click', () => (plan ? dropPlan() : clearSearch()));
+$('#clear').addEventListener('click', () => {
+  if (plan) return dropPlan();
+  unmark();
+  clearSearch();
+});
 function clearSearch() {
   state.matches = null;
   $('#q').value = '';
@@ -376,7 +382,7 @@ $('#scan').addEventListener('keydown', (e) => {
   const code = e.target.value.trim();
   if (!code) return;
   const msg = $('#move-msg');
-  const found = findProduct(code);
+  const found = findProduct(state.products, code);
   msg.className = 'msg err';
   msg.textContent = found ? '' : `ไม่พบบาร์โค้ดหรือ SKU ${code}`;
   if (!found) return e.target.select();
@@ -386,14 +392,6 @@ $('#scan').addEventListener('keydown', (e) => {
   moveForm.uom.value = found.uom;
   moveForm.qty.focus();
 });
-function findProduct(code) {
-  for (const product of state.products) {
-    if (product.barcode === code || product.sku === code.toUpperCase()) return { product, uom: product.base_uom };
-    const pack = product.packs.find((k) => k.barcode === code);
-    if (pack) return { product, uom: pack.uom };
-  }
-  return null;
-}
 
 // ───────────────────────── plans: where to pick from, where to put ─────────────────────────
 // Without a cell, a pick or a receipt asks the server for a plan, shows it here and on the 3D floor, and saves
@@ -463,17 +461,107 @@ function mark(lines) {
     const cell = state.cells.get(l.locationId);
     if (!cell) return;
     if (l.capacity) setFill(cell.fill, cell.loc.height_mm / 1000, l.after / l.capacity);
-    const number = label(String(i + 1), 0.9, true);
-    number.material.depthTest = false;
-    number.renderOrder = 1;
-    number.position.copy(cell.hit.getWorldPosition(new THREE.Vector3()));
-    marks.add(number);
+    addNumber(cell, i + 1);
   });
 }
+function addNumber(cell, n) {
+  const number = label(String(n), 0.9, true);
+  number.material.depthTest = false;
+  number.renderOrder = 1;
+  number.position.copy(cell.hit.getWorldPosition(new THREE.Vector3()));
+  marks.add(number);
+}
+
+/**
+ * Lights the stops of a pick order that are still to do: what stays keeps its colour, what is taken is green, on top.
+ * A stack shows single cans. The system knows how many there are, not which ones, so the green ones are the easiest to reach.
+ */
+function showStops(stops) {
+  unmark();
+  const todo = stops.filter((s) => !s.done);
+  state.matches = new Set(todo.map((s) => s.locationId));
+  $('#hits').textContent = todo.length ? `เหลือหยิบ ${todo.length} ช่อง` : 'หยิบครบทุกช่อง';
+  $('#clear').hidden = false;
+  applyHighlight();
+  stops.forEach((s, i) => {
+    const cell = state.cells.get(s.locationId);
+    if (!cell || s.done) return;
+    drawTaken(cell, s.picks);
+    addNumber(cell, i + 1);
+  });
+}
+const MAX_CANS = 1000;
+const perCapacityUnit = (sku, loc) => {
+  const product = state.products.find((p) => p.sku === sku); // unknown when it was added after this page opened
+  return (product && factorOf(product, loc.capacity_uom)) ?? NaN;
+};
+function drawTaken({ loc, fill }, picks) {
+  const held = loc.qty_in_capacity_uom, cap = loc.capacity_qty;
+  const taken = picks.reduce((sum, p) => sum + p.qty / perCapacityUnit(p.sku, loc), 0);
+  if (!cap || !(taken > 0)) return; // no way to say how much of the cell that is: the whole cell is green
+  const [w, h, d] = [loc.width_mm * 0.88 / 1000, loc.height_mm * 0.9 / 1000, loc.depth_mm * 0.88 / 1000];
+  const floor = -loc.height_mm / 1000 * 0.48;
+  const [stays, goes] = [new THREE.Color(COLORS[loc.occupancy] ?? COLORS.unknown), new THREE.Color(COLORS.found)];
+  const group = new THREE.Group();
+  group.position.copy(fill.parent.position);
+  group.rotation.copy(fill.parent.rotation);
+  const box = (bw, bh, bd, color) => new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), new THREE.MeshStandardMaterial({ color }));
+
+  const layers = loc.max_stack_layers;
+  if (layers > 1 && held <= cap && cap <= MAX_CANS) {
+    const perLayer = Math.ceil(cap / layers);
+    const cols = Math.max(1, Math.round(Math.sqrt(perLayer * w / d))), rows = Math.ceil(perLayer / cols);
+    const size = [w / cols, h / layers, d / rows];
+    const count = Math.ceil(held), stay = count - Math.ceil(taken);
+    const cans = new THREE.InstancedMesh(new THREE.BoxGeometry(size[0] * 0.92, size[1] * 0.94, size[2] * 0.92), new THREE.MeshStandardMaterial(), count);
+    const at = new THREE.Matrix4();
+    for (let i = 0; i < count; i++) {
+      const spot = i % perLayer;
+      at.setPosition(-w / 2 + (spot % cols + 0.5) * size[0], floor + (Math.floor(i / perLayer) + 0.5) * size[1], -d / 2 + (Math.floor(spot / cols) + 0.5) * size[2]);
+      cans.setMatrixAt(i, at);
+      cans.setColorAt(i, i < stay ? stays : goes);
+    }
+    group.add(cans);
+  } else {
+    const full = Math.max(Math.min(held / cap, 1), 0.04) * h;
+    const green = full * Math.min(taken / held, 1);
+    const top = box(w, green, d, goes);
+    top.position.y = floor + full - green / 2;
+    group.add(top);
+    if (full - green > 1e-3) {
+      const rest = box(w, full - green, d, stays);
+      rest.position.y = floor + (full - green) / 2;
+      group.add(rest);
+    }
+  }
+  fill.visible = false;
+  marks.add(group);
+}
+const CLOSE_M = 16;
+/** Brings the camera to a cell from the same angle, and outlines it. */
+function lookAt(id) {
+  const cell = state.cells.get(id);
+  if (!cell) return;
+  state.selected = id;
+  applyHighlight();
+  const move = cell.hit.getWorldPosition(new THREE.Vector3()).sub(controls.target);
+  controls.target.add(move);
+  camera.position.add(move);
+  const away = camera.position.clone().sub(controls.target);
+  camera.position.copy(controls.target).add(away.setLength(Math.min(away.length(), CLOSE_M)));
+}
 function unmark() {
-  for (const m of marks.children) { m.material.map.dispose(); m.material.dispose(); }
+  marks.traverse((o) => {
+    if (!o.isSprite) o.geometry?.dispose(); // sprites share one geometry
+    o.material?.map?.dispose();
+    o.material?.dispose();
+    if (o.isInstancedMesh) o.dispose();
+  });
   marks.clear();
-  for (const { loc, fill, ratio } of state.cells.values()) setFill(fill, loc.height_mm / 1000, ratio);
+  for (const { loc, fill, ratio } of state.cells.values()) {
+    fill.visible = true;
+    setFill(fill, loc.height_mm / 1000, ratio);
+  }
 }
 $('#plan').addEventListener('click', async (e) => {
   const id = e.target.dataset.skip;
@@ -555,14 +643,24 @@ moveForm.addEventListener('submit', async (e) => {
   }
 });
 
+// ───────────────────────── pick orders ─────────────────────────
+const orders = orderPanel({
+  show: showStops,
+  clear() { unmark(); clearSearch(); },
+  lookAt,
+  reload,
+});
+
 // ───────────────────────── tabs + boot ─────────────────────────
-// Each tab has its own address (#cell, #move), so the side menu can open either one.
+// Each tab has its own address (#cell, #move, #order), so links can open any of them.
 function showTab(name) {
-  if (name !== 'move' || !document.body.classList.contains('can-operate')) name = 'cell';
+  if (!['move', 'order'].includes(name) || !document.body.classList.contains('can-operate')) name = 'cell';
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== `tab-${name}`;
   if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
-  markCurrent(name === 'move' ? 'move' : 'twin');
+  markCurrent({ move: 'move', order: 'orders' }[name] ?? 'twin');
+  if (name === 'order') { dropPlan(); orders.open(); }
+  if (name === 'move') orders.leave();
 }
 const tabInUrl = () => location.hash.slice(1);
 for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -600,6 +698,7 @@ async function boot() {
   syncMoveFields();
   await reload();
   setView('iso');
+  orders.start(state.warehouse);
   const q = new URLSearchParams(location.search).get('q');
   if (q) { $('#q').value = q; $('#search').requestSubmit(); }
 }

@@ -7,6 +7,18 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.char
 export const ROLES = ['viewer', 'operator', 'manager', 'admin'];
 export const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 
+/** The product and unit a scanned barcode or typed SKU names, or null. A pack's barcode names the pack. */
+export function findProduct(products, code) {
+  for (const product of products) {
+    if (product.barcode === code || product.sku === code.toUpperCase()) return { product, uom: product.base_uom };
+    const pack = product.packs.find((k) => k.barcode === code);
+    if (pack) return { product, uom: pack.uom };
+  }
+  return null;
+}
+/** Base units in one `uom` of the product; undefined when it has no such unit. */
+export const factorOf = (product, uom) => (uom === product.base_uom ? 1 : product.packs.find((k) => k.uom === uom)?.factor);
+
 // x-tenant-id = the company picked in the side menu; the server only accepts one of the person's own companies.
 export const COMPANY_KEY = 'awm.company';
 export async function api(path, options = {}) {

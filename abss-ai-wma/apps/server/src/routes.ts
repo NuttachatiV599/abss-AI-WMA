@@ -10,6 +10,7 @@ import {
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
 import { requireTrace } from './goods.ts';
 import { pickFifo } from './pick.ts';
+import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
@@ -218,6 +219,15 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // Pick a quantity and let FIFO choose the cells. Called twice by the page: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/pick', (c) => reply(c, 'operator', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // ───────────── pick orders: several products, one walk, one confirmation ─────────────
+  app.get('/api/warehouses/:id/orders', (c) => reply(c, 'operator', (tx) => listOrders(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/orders', (c) => reply(c, 'operator', async (tx, me) => createOrder(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', (tx) => getOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', async (tx, me) => updateOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', (tx, me) => cancelOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
+  // Called twice, like the single pick: the plan, then the same plan with save = true.
+  app.post('/api/warehouses/:id/orders/:orderId/pick', (c) => reply(c, 'operator', async (tx, me) => pickOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'operator', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
