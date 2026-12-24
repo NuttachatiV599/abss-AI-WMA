@@ -62,7 +62,8 @@ What the app does today:
   skipped and named. Naming a Location still picks from that cell. Goods keep their received date when they move.
 - **Pick orders** (`/orders.html`, พนักงานคลัง and up): several products on one order (up to 200 lines), typed or scanned; scanning the same thing again
   counts one more. **หยิบ** opens it on the 3D floor: FIFO chooses the goods of every line, and the cells are numbered in walking order, one zone
-  after the other. What to take is green on top of what stays; a stack shows single cans (how many, not which ones). Ticking a stop is a note on
+  after the other. The Lot box suggests the product's Lots in FIFO order with received and expiry dates; left empty,
+  FIFO decides, and a Lot out of turn is pointed out. What to take is green on top of what stays; a stack shows single cans (how many, not which ones). Ticking a stop is a note on
   that device; **ยืนยันเบิกทั้งใบ** takes the whole order out of stock at once, or nothing. An order reserves nothing: with too little stock it
   says what is missing and cannot be confirmed until it is edited or goods come in. Closed orders show which cells their goods came from.
 - **Transfer between cells**: start from the cell (**โอนจากช่องนี้**) or type its code; the form lists the products and Lots in it, and a tap
@@ -131,7 +132,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/008_rows_and_cells.sql`, `packages/location-core/src/cells.ts`, `apps/server/src/stock.ts` | Rows of a floor template, which cells a placed rack has, emptying cells before they are deleted |
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
-| `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
+| `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/lot-picker.js`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
@@ -203,6 +204,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | POST | `/api/movements` | Receive, pick, transfer |
 | POST | `/api/warehouses/:id/putaway` | `{ sku, qty, uom, lotNo, expiryDate, avoid, save, plan }`: which cells to put goods in, or put them there |
 | POST | `/api/warehouses/:id/pick` | `{ sku, qty, uom, save, plan }`: which cells FIFO takes from, or take them |
+| GET | `/api/warehouses/:id/lots?sku=` | The Lots of a product that can be picked, in FIFO order |
 | GET · POST | `/api/warehouses/:id/orders` | Open and recently closed pick orders with the free stock; write one: `{ refDoc, note, lines: [{ sku, qty, uom, lotNo }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/orders/:orderId` | One order and where its goods came from; replace it (`revision`); cancel it |
 | POST | `/api/warehouses/:id/orders/:orderId/pick` | `{ save, plan }`: the walk for the whole order, or take it |

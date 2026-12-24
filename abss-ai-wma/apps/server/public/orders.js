@@ -2,6 +2,7 @@
 // Picking itself happens on the 3D page (order-panel.js).
 
 import { $, api, esc, factorOf, findProduct } from './common.js';
+import { lotPicker } from './lot-picker.js';
 import { openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
@@ -71,6 +72,7 @@ function openEditor(order = null) {
     <div class="add-line"><input id="add-sku" list="skus" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button type="button" class="ghost" data-add>เพิ่ม</button></div>
     <datalist id="skus">${state.products.map((p) => `<option value="${esc(p.sku)}">${esc(p.name)}</option>`).join('')}</datalist>
     <div id="lines"></div>
+    <div id="lots" class="lots" role="listbox" aria-label="Lot เรียงตาม FIFO" popover="manual"></div>
     <p class="msg err" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="ghost" data-close>ปิด</button><button class="ghost" value="save">บันทึก</button><button value="pick">บันทึกและไปหยิบ</button></div>
   </form>`;
@@ -86,19 +88,41 @@ function openEditor(order = null) {
     return `<div class="line" data-i="${i}"><div class="about"><span class="sku">${esc(l.sku)}</span> <span class="small">${esc(p?.name ?? '')}</span><div class="small stock"></div></div>
       <input data-k="qty" type="number" min="0.001" step="any" inputmode="decimal" required value="${esc(l.qty)}" aria-label="จำนวน ${esc(l.sku)}">
       <select data-k="uom" aria-label="หน่วย ${esc(l.sku)}">${units.map((u) => `<option ${u === l.uom ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
-      <input data-k="lotNo" maxlength="40" placeholder="Lot" title="เว้นว่าง: ระบบเลือก Lot ตาม FIFO" value="${esc(l.lotNo)}" aria-label="Lot ของ ${esc(l.sku)}">
+      <input data-k="lotNo" maxlength="40" placeholder="Lot" title="เว้นว่าง: ระบบเลือก Lot ตาม FIFO" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="lots" value="${esc(l.lotNo)}" aria-label="Lot ของ ${esc(l.sku)}">
       <button type="button" class="remove" aria-label="เอา ${esc(l.sku)} ออก">×</button></div>`;
   };
+  // The Lots of each product on the order, fetched once per dialog.
+  const lots = new Map();
+  function lotsOf(sku) {
+    if (!lots.has(sku)) {
+      const entry = { lots: null };
+      entry.ready = api(`/api/warehouses/${state.warehouse.id}/lots?sku=${encodeURIComponent(sku)}`)
+        .then((r) => { entry.lots = r.lots; drawStock(); }, () => lots.delete(sku)); // asked again at the next focus
+      lots.set(sku, entry);
+    }
+    return lots.get(sku);
+  }
   const draw = () => { list.innerHTML = lines.map(lineRow).join('') || '<p class="muted">ยังไม่มีรายการ</p>'; drawStock(); };
   /** What this warehouse can give, against everything this order asks of the product. */
   function drawStock() {
     const need = needs(lines);
     for (const row of list.querySelectorAll('.line')) {
-      const { sku } = lines[row.dataset.i];
+      const { sku, lotNo } = lines[row.dataset.i];
       const el = row.querySelector('.stock');
-      const short = isShort(sku, need.get(sku));
-      el.className = `small stock ${short ? 'warned' : 'muted'}`;
-      el.textContent = `${short ? 'สต็อกไม่พอ ' : ''}มีให้เบิก ${qty(state.free[sku] ?? 0)} ${productOf(sku)?.base_uom ?? ''}`;
+      const unit = productOf(sku)?.base_uom ?? '';
+      const known = lotsOf(sku).lots;
+      const named = lotNo.trim();
+      let short = isShort(sku, need.get(sku));
+      let text = `มีให้เบิก ${qty(state.free[sku] ?? 0)} ${unit}`;
+      let first = '';
+      if (named && known) {
+        const free = known.find((l) => l.lotNo === named)?.free ?? 0;
+        short ||= needs(lines.filter((l) => l.sku === sku && l.lotNo.trim() === named)).get(sku) > free + 1e-6;
+        text = free ? `Lot นี้มีให้เบิก ${qty(free)} ${unit}` : `ไม่มี Lot ${named} ให้เบิก`;
+        if (free && known[0].lotNo !== named) first = ` · FIFO ควรออก ${known[0].lotNo} ก่อน`;
+      }
+      el.className = `small stock ${short || first ? 'warned' : 'muted'}`;
+      el.textContent = `${short && !text.startsWith('ไม่มี') ? 'สต็อกไม่พอ ' : ''}${text}${first}`;
     }
   }
   /** Scanning the same thing again counts one more. False when the code names nothing. */
@@ -116,11 +140,20 @@ function openEditor(order = null) {
     return true;
   }
 
+  lotPicker({
+    list, popover: dialog.querySelector('#lots'),
+    async lotsFor(row) { const entry = lotsOf(lines[row.dataset.i].sku); await entry.ready; return entry.lots; },
+    /** In the line's own unit when that comes out whole. */
+    amount(row, free) {
+      const line = lines[row.dataset.i], p = productOf(line.sku), packs = free / factorOf(p, line.uom);
+      return Number.isInteger(packs) ? `${qty(packs)} ${line.uom}` : `${qty(free)} ${p.base_uom}`;
+    },
+  });
   scan.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
   dialog.querySelector('[data-add]').addEventListener('click', () => { add(); scan.focus(); });
   list.addEventListener('input', (e) => { lines[e.target.closest('.line').dataset.i][e.target.dataset.k] = e.target.value; complain(''); drawStock(); });
   list.addEventListener('click', (e) => { if (e.target.closest('.remove')) { lines.splice(e.target.closest('.line').dataset.i, 1); draw(); } });
-  list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); scan.focus(); } });
+  list.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.defaultPrevented && e.target.matches('input')) { e.preventDefault(); scan.focus(); } });
 
   const start = before();
   const mayClose = () => before() === start || confirm('ปิดโดยไม่บันทึก?');
