@@ -46,7 +46,7 @@ function renderLines() {
     return words.every((w) => hay.includes(w));
   });
   const cells = Map.groupBy ? Map.groupBy(found, (l) => l.code) : found.reduce((m, l) => m.set(l.code, [...(m.get(l.code) ?? []), l]), new Map());
-  $('#lines').innerHTML = found.length === 0 ? '' : `<thead><tr><th>สินค้า</th><th>Lot / หมดอายุ</th><th class="num">ในไฟล์</th><th>นับได้</th><th>ผล</th><th class="need-manager"></th></tr></thead>
+  $('#lines').innerHTML = found.length === 0 ? '' : `<thead><tr><th>สินค้า</th><th>Lot / วันที่</th><th class="num">ในไฟล์</th><th>นับได้</th><th>ผล</th><th class="need-manager"></th></tr></thead>
     ${[...cells].slice(0, state.shown).map(([code, lines]) => `<tbody data-cell="${esc(code)}">
       <tr class="cell"><th colspan="6" scope="rowgroup"><span class="code">${esc(code)}</span>${exactButton(lines)}</th></tr>
       ${lines.map(lineRow).join('')}</tbody>`).join('')}`;
@@ -59,7 +59,7 @@ const exactButton = (lines) => (lines.filter((l) => l.counted === null).length >
 
 const lineRow = (l) => `<tr class="line" data-line="${l.id}">
   <td class="goods"><span class="sku">${esc(l.sku)}</span><div class="muted small">${esc(l.name)}</div></td>
-  <td class="lot">${esc(l.lotNo || '–')}<div class="muted small">${l.expiryDate ? `หมดอายุ ${l.expiryDate}` : ''}</div></td>
+  <td class="lot">${esc(l.lotNo || '–')}<div class="muted small">${[l.receivedDate && `รับ ${l.receivedDate}`, l.expiryDate && `หมดอายุ ${l.expiryDate}`].filter(Boolean).join(' · ')}</div></td>
   <td class="num expected">${l.expected ? `${qty(l.expected)} ${esc(l.uom)}` : 'ไม่มีในไฟล์'}</td>
   <td class="count"><label><input type="number" min="0" step="any" inputmode="decimal" value="${l.counted ?? ''}" aria-label="นับได้ ${esc(`${l.code} ${l.sku} ${l.lotNo}`)}">${esc(l.uom)}</label></td>
   <td class="result" aria-live="polite">${resultOf(l)}</td>
@@ -129,6 +129,7 @@ async function openFound() {
     <datalist id="skus">${products.map((p) => `<option value="${esc(p.sku)}">${esc(p.name)}</option>`).join('')}</datalist>
     <div class="row"><label>นับได้ <input name="qty" type="number" min="0.001" step="any" inputmode="decimal" required></label><label>หน่วย <select name="uom"></select></label></div>
     <div class="row"><label>Lot <input name="lotNo" maxlength="40"></label><label>วันหมดอายุ <input name="expiryDate" type="date"></label></div>
+    <label>วันที่รับ (ใช้จัดลำดับ FIFO) <input name="receivedDate" type="date"></label>
     <p class="msg err" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="ghost">ยกเลิก</button><button>เพิ่มในใบนับ</button></div>
   </form>`;
