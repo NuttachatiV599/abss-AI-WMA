@@ -18,6 +18,7 @@ import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
+import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { httpError } from './errors.ts';
@@ -114,6 +115,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   app.get('/api/warehouses', (c) => reply(c, 'viewer', listWarehouses));
   app.post('/api/warehouses', (c) => reply(c, 'manager', async (tx, me) => createWarehouse(tx, await body(c), me.email)));
+  app.post('/api/warehouses/import', (c) => reply(c, 'manager', async (tx, me) => importPlan(tx, await body(c), me.email)));
   app.put('/api/warehouses/:id', (c) => reply(c, 'manager', async (tx, me) => updateWarehouse(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.

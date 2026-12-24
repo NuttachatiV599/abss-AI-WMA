@@ -112,6 +112,10 @@ What the app does today:
   opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
 
+- **A warehouse from a floor plan** (**นำเข้าผังจากไฟล์** on the same page, หัวหน้าคลัง and up; `src/plan-file.ts`): one JSON file with the floor, zones, templates and
+  rack positions becomes a warehouse with a draft, opened in the Layout Editor to be checked and published there. Until something is published, a corrected
+  file with the same warehouse code replaces the draft. A template the company already has must match the file. Customers' files stay out of this repo.
+
 - **Products** (`/products.html`; everyone looks, หัวหน้าคลัง and up edit): SKU, name, size, weight, base unit, pack units and barcodes, with
   stock across all warehouses. **นำเข้าจาก Excel** reads .xlsx or .csv in the browser, finds columns by their Thai or English
   heading (sizes in มม., ซม. or ม.), and shows what each row will do before saving. A known SKU is updated and its empty cells keep
@@ -225,6 +229,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | Method | Path | Does |
 | --- | --- | --- |
 | GET · POST | `/api/warehouses` | Warehouses of the tenant; add one |
+| POST | `/api/warehouses/import` | `{ format: 'awm-plan-1', warehouse, zones, templates, areas, racks }`: a warehouse and its draft from one file, all or nothing |
 | PUT | `/api/warehouses/:id` | Change its code, name or floor size |
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
