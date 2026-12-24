@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { $, fmt, esc, api, factorOf, findProduct } from './common.js';
+import { editsHtml, openCellEditor } from './cell-editor.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
 import { gate, markCurrent, openPage } from './shell.js';
@@ -288,20 +289,16 @@ async function select(id) {
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
       ${d.stock.length ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button><button data-act="transfer" class="need-operator">โอนจากช่องนี้</button>' : ''}
-      <button data-act="capacity" class="need-manager">แก้ความจุ</button>
+      ${['active', 'blocked'].includes(d.status) ? '<button data-act="edit" class="need-manager">แก้ขนาด แบ่ง รวม</button>' : ''}
       <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
-      ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split" class="need-manager">แบ่งเป็น 2 ช่อง</button>' : ''}
       <a class="button ghost need-operator" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(d.code)}">พิมพ์ป้าย</a>
       <a class="button ghost need-manager" href="${pageUrl('/layout.html', state.warehouse)}&cell=${d.zone_code}.${d.row_no}.${d.bay_no}.${d.level_no}">ย้ายหรือลบช่องนี้ในผัง</a>
     </div>
-    <form id="cap-form" class="form row" hidden>
-      <input name="cap" type="number" min="0.001" step="any" value="${d.capacity_qty ?? ''}" aria-label="ความจุใหม่ (${d.capacity_uom ?? ''})">
-      <button>บันทึกความจุ (${d.capacity_uom ?? 'หน่วย'})</button>
-    </form>
     <p class="msg" id="detail-msg" role="status"></p>
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
       ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}</td><td>${esc(h.sku)}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
-    </tbody></table>` : ''}`;
+    </tbody></table>` : ''}
+    ${editsHtml(d.edits)}`;
 
   el.querySelector('.actions').onclick = async (ev) => {
     const act = ev.target.dataset.act;
@@ -309,26 +306,8 @@ async function select(id) {
     const msg = $('#detail-msg');
     try {
       if (['receive', 'pick', 'transfer'].includes(act)) return openMove(act, d);
-      if (act === 'capacity') {
-        const capForm = el.querySelector('#cap-form');
-        capForm.hidden = false;
-        capForm.cap.focus();
-        capForm.onsubmit = async (e) => {
-          e.preventDefault();
-          try {
-            await api(`/api/locations/${d.id}`, { method: 'PATCH', body: JSON.stringify({ capacityQty: Number(capForm.cap.value) }) });
-            await reload();
-            select(d.id);
-          } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
-        };
-        return;
-      }
+      if (act === 'edit') return await editCell(d);
       if (act === 'block') await api(`/api/locations/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: d.status === 'blocked' ? 'active' : 'blocked' }) });
-      if (act === 'split') {
-        const r = await api(`/api/locations/${d.id}/split`, { method: 'POST', body: JSON.stringify({ count: 2 }) });
-        await reload();
-        return select(r.ids[0]);
-      }
       await reload();
       select(d.id);
     } catch (e) {
@@ -337,6 +316,23 @@ async function select(id) {
     }
   };
 }
+
+/** The form that changes the cell itself, in place of its details. */
+const editCell = (cell) => openCellEditor($('#detail'), cell, {
+  run: async (task) => {
+    const el = $('#detail'), msg = el.querySelector('.editor-msg');
+    msg.textContent = '';
+    el.inert = true;
+    try { await task(); } catch (e) { msg.textContent = e.message; } finally { el.inert = false; }
+  },
+  close: () => select(cell.id),
+  done: async ({ text, cells }) => {
+    await reload();
+    await select(cells[0].id);
+    $('#detail-msg').className = 'msg ok';
+    $('#detail-msg').textContent = text;
+  },
+});
 
 // ───────────────────────── receive / pick ─────────────────────────
 const moveForm = $('#move');

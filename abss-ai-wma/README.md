@@ -50,7 +50,7 @@ What the app does today:
 
 - **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
-- **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, change capacity on site, split an empty cell into -A / -B.
+- **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, and who changed the cell itself and how.
 - **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
 - **Receiving with suggested cells**: scan a barcode (a hand scanner that types and presses Enter; a pack's barcode also sets the unit) or pick
   the product, give quantity, Lot and expiry, and leave Location empty. The system fills up a cell that already holds the same Lot and expiry,
@@ -83,6 +83,11 @@ What the app does today:
   printer, one label a page. 100 × 50 mm unless another size is chosen (40–200 mm wide); the code as QR or Code 128, holding the Location code
   and nothing else. The sheets on the screen are what is printed, in true size; bars are whole dots of a 203 dpi printer, and a label too narrow
   for its barcode is refused. **พิมพ์ป้าย** in the cell detail prints one cell, for a torn label or a cell that was just split.
+- **Changing a cell on site** (หัวหน้าคลัง and up; `public/cell-editor.js`, the same form on the phone after scanning the label and in the 3D cell detail):
+  size and capacity, splitting into 2–26 parts of any size along the width or the depth, merging with a neighbour, and undoing both. A new size gets
+  a capacity in proportion to its volume, shown before saving and open to correction; it does not look at product sizes. A cell never gets a capacity
+  below what is in it, nor grows into a neighbour or out of its rack; splitting and merging need empty cells that are not on an open count sheet.
+  Scanning the old label of a cell that was split or merged leads to the cells that stand there now.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
@@ -151,6 +156,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `public/phone.*`, `public/scanner.js`, `public/walk.js` | The phone page; reading codes with the camera; what the phone and 3D walks share |
 | `public/labels.*`, `public/label.js` | Printing location labels: the page, and drawing one label and its sheet in millimetres |
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
+| `packages/location-core/src/site.ts`, `apps/server/src/site-edits.ts`, `public/cell-editor.js` | Resizing, splitting and merging cells on site, with their history |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
@@ -185,7 +191,8 @@ npm run db:test                  # database checks + Layout Editor API, rolled b
   conflict instead of removing a location that holds stock.
 - **Layouts are versioned**: edit a draft, publish it; one draft and one published layout per warehouse. A save carries the
   revision it started from, so two people cannot overwrite each other. Cells are matched by code, so a moved rack keeps its stock.
-- **Split / merge** only on empty, active cells. A merged-away cell is marked `merged`, so regeneration does not bring it back.
+- **Split / merge** only on empty, active cells. A part (-A) is not split again and joins only parts of the same cell; the last two
+  parts together are the whole cell again, under its own code. A merged-away cell is marked `merged`, so regeneration does not bring it back.
 - **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
 - **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
 - **A cell on an open opening count takes no goods** (trigger on `stock_movements`), so nothing is counted twice.
@@ -214,8 +221,11 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
 | GET | `/api/locations/:id` | One cell: stock, history, profile, what to move first (`inFront`) |
-| PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock |
-| POST | `/api/locations/:id/split` · `/api/locations/merge` | Split or merge empty cells |
+| PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock; `preview: true` (also on split) answers what the sizes would hold |
+| POST | `/api/locations/:id/split` · `/api/locations/merge` | `{ axis, count }` or `{ axis, parts: [{ sizeMm, capacityQty }] }`; `{ a, b }`: split or merge empty cells |
+| POST | `/api/locations/:id/restore` | Put a split cell back together, or take a merged one apart |
+| GET | `/api/locations/:id/edit` | What this cell can merge with, what undoing brings back, which cells stand beside it |
+| GET | `/api/warehouses/:id/moved?code=` | The cells that stand where a split or merged code used to be |
 | GET · POST | `/api/products` | The product register with stock on hand; add one |
 | PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
 | POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |

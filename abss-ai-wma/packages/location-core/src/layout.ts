@@ -136,7 +136,7 @@ export function movedLocations(
 export const areaBox = (a: Pick<FloorArea, 'posXMm' | 'posYMm' | 'widthMm' | 'lengthMm'>): Box =>
   ({ x0: a.posXMm, y0: a.posYMm, z0: -Infinity, x1: a.posXMm + a.widthMm, y1: a.posYMm + a.lengthMm, z1: Infinity });
 /** Touching edges (racks back to back) do not overlap. */
-const overlaps = (a: Box, b: Box) =>
+export const overlaps = (a: Box, b: Box) =>
   a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 && a.z0 < b.z1 && b.z0 < a.z1;
 const contains = (outer: Box, b: Box) =>
   outer.x0 <= b.x0 && outer.y0 <= b.y0 && b.x1 <= outer.x1 && b.y1 <= outer.y1;

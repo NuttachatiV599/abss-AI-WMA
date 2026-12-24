@@ -32,9 +32,11 @@ export function toRack(r: Record<string, any>): Rack {
 /**
  * Live locations of the given racks (or of a whole warehouse), with the stock they hold, locked until the
  * transaction ends: goods cannot arrive in a cell while a regeneration decides whether it may disappear.
+ * With lock = false they are only looked at.
  */
-export async function lockStoredLocations(tx: Tx, where: { rackIds: string[] } | { warehouseId: string }): Promise<StoredLocation[]> {
+export async function lockStoredLocations(tx: Tx, where: { rackIds: string[] } | { warehouseId: string }, lock = true): Promise<StoredLocation[]> {
   const [cond, value] = 'rackIds' in where ? ['l.rack_id = ANY($1)', where.rackIds] : ['l.warehouse_id = $1', where.warehouseId];
+  if (!lock) return loadStoredLocations(tx, cond, value);
   // Lock first, read second: the stock sum must be taken after any receive we waited for has committed.
   await tx.query(`SELECT 1 FROM locations l WHERE ${cond} AND l.status <> 'retired' ORDER BY l.id FOR UPDATE`, [value]);
   return loadStoredLocations(tx, cond, value);
@@ -48,13 +50,6 @@ async function loadStoredLocations(tx: Tx, cond: string, value: unknown): Promis
        FROM locations l LEFT JOIN (SELECT location_id, sum(qty) AS qty FROM inventory GROUP BY location_id) s ON s.location_id = l.id
       WHERE ${cond} AND l.status <> 'retired'`, [value]);
   return rows.map(toStored);
-}
-
-export async function loadStoredLocation(tx: Tx, id: string): Promise<StoredLocation | null> {
-  const { rows } = await tx.query(
-    `SELECT l.*, coalesce((SELECT sum(qty) FROM inventory i WHERE i.location_id = l.id), 0) AS stock_qty
-       FROM locations l WHERE l.id = $1`, [id]);
-  return rows[0] ? toStored(rows[0]) : null;
 }
 
 function toStored(r: Record<string, any>): StoredLocation {

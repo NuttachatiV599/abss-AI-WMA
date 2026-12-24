@@ -231,3 +231,20 @@ button.link { padding: 0; min-height: 32px; border: 0; background: none; color: 
 .move-first .num { margin-left: auto; white-space: nowrap; }
 .move-first button.link { color: inherit; font-size: 13px; text-decoration: underline; }
 .reach { margin-top: 10px; }
+
+/* changing one cell: size, split, merge (cell-editor.js) */
+.cell-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } .cell-editor p { margin: 0; } .editor-msg:empty { display: none; }
+.cell-editor .row.three label { min-width: 0; }
+.tasks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg); }
+.tasks button { background: none; border-color: transparent; color: var(--muted); }
+.tasks [aria-pressed="true"] { background: #fff; border-color: var(--line); color: var(--accent); font-weight: 600; }
+.cut { display: flex; gap: 3px; height: 52px; }
+.cut i { flex: 1 1 0; min-width: 0; display: grid; place-items: center; overflow: hidden; border: 2px solid var(--accent); border-radius: 6px; background: #e8eefb; color: var(--accent); font: 600 18px/1 ui-monospace, Menlo, monospace; }
+.ends { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+.part { display: grid; grid-template-columns: 34px 1fr 1fr; gap: 10px; align-items: end; } .part > b { align-self: center; padding-top: 20px; }
+.part input[readonly] { background: var(--bg); color: var(--muted); }
+.taps { display: grid; gap: 8px; margin: 8px 0; }
+.tap { padding: 10px 14px; text-align: left; white-space: normal; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.edits { margin: 14px 0; } .edits summary { cursor: pointer; color: var(--accent); }
+.edits ol { list-style: none; margin: 0; padding: 0; } .edits li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.edits small { display: block; color: var(--muted); }
