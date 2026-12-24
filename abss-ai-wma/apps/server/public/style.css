@@ -4,7 +4,7 @@
 @font-face { font-family: "IBM Plex Sans Thai"; font-weight: 600; font-display: swap; src: url(/fonts/plex-thai-latin-600.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
 :root {
   --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #6b7385; --line: #e3e6ec;
-  --accent: #2b59c3; --found: #16a34a; --danger: #c2372f;
+  --accent: #2b59c3; --found: #16a34a; --danger: #c2372f; --warn: #9a5b00;
   --side: 248px; --bar: 60px; --side-bg: #101d3a; --side-ink: #b9c4dc; --side-line: rgba(255, 255, 255, .1);
   --empty: #cfd5df; --partial: #f0b44c; --full: #2b59c3; --over: #c2372f;
   font: 14px/1.5 "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, sans-serif; color: var(--ink);
@@ -142,6 +142,33 @@ dialog ul { padding-left: 20px; margin: 8px 0; }
 .floor-preview rect { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
 .floor-preview text { font-size: 11px; fill: var(--muted); }
 .floor-preview p { margin: 0; }
+
+/* a page with one long table (products, opening stock) */
+.page-head:has(.find) { align-items: center; flex-wrap: wrap; }
+.find { display: flex; align-items: center; gap: 12px; flex: 1 1 300px; }
+.find input { max-width: 420px; }
+.find .muted { white-space: nowrap; }
+.page-actions { display: flex; gap: 8px; }
+#msg { min-height: 0; margin: 0 0 10px; } #msg:empty { display: none; }
+
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.table-wrap:has(table:empty) { display: none; }
+.none { text-align: center; padding: 64px 20px; background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; }
+.none h2 { margin: 0 0 6px; font-size: 18px; } .none p { margin: 0; color: var(--muted); }
+dialog.wide { width: min(680px, 94vw); }
+
+/* bringing in a file (import-dialog.js) */
+.drop { display: grid; justify-items: center; gap: 10px; padding: 32px 20px; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bg); text-align: center; }
+.drop.over { border-color: var(--accent); background: #e8eefb; }
+.drop p { margin: 0; }
+.tally { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 10px; }
+.tally b { font-size: 18px; } .tally .bad b { color: var(--danger); }
+.rows { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.rows th { position: sticky; top: 0; background: #fafbfc; }
+.rows th, .rows td { padding: 6px 10px; }
+.rows td:nth-child(2) { white-space: nowrap; }
+.rows .error { color: var(--danger); } .rows .warned, .tally .warned b { color: var(--warn); }
+.dialog-actions .template { margin-right: auto; }
 
 /* tablets and phones: the menu slides in, panels go under the drawing */
 #scrim { display: none; }

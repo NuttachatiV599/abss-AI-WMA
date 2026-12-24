@@ -75,6 +75,12 @@ What the app does today:
   the old value; up to 5,000 rows at a time. Thai unit names become codes (ลัง → CASE). A product with stock history cannot be deleted
   or change its base unit. "คุม Lot" and "คุมวันหมดอายุ" make the Lot and the expiry date required when receiving.
 
+- **Opening stock** (`/opening.html`, พนักงานคลัง and up): **นำเข้าจาก Excel** (หัวหน้าคลัง) takes Location, SKU, quantity, unit, Lot and expiry
+  date; the file to start from already lists every empty cell. The rows become a count sheet, not stock. People then count cell by
+  cell, also on a phone: **ตรงตามไฟล์** or the real number, and **+ พบของนอกไฟล์** for goods the file does not know. When every line is
+  counted, a manager confirms and the **counted** quantities are posted to the ledger as `count`, reference `OPENING-<no>`. Until then the
+  cells on the sheet take no goods, and the whole sheet can be thrown away. Cells that already hold stock are refused, so a warehouse can go live zone by zone.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -108,7 +114,9 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `apps/server/src/access.ts`, `identity.ts` | Verify the Cloudflare Access JWT (WebCrypto, no dependencies); dev login without Access |
 | `db/migrations/006_layout_editor.sql`, `apps/server/src/layouts.ts`, `public/layout.*` | 2D Layout Editor: floor markings, one draft per warehouse, check and publish |
 | `db/migrations/008_rows_and_cells.sql`, `packages/location-core/src/cells.ts`, `apps/server/src/stock.ts` | Rows of a floor template, which cells a placed rack has, emptying cells before they are deleted |
-| `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js`, `public/spreadsheet.js` | Product register and Excel import; one barcode names one product and unit per company |
+| `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
+| `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
+| `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
 
@@ -118,7 +126,7 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 47 unit tests
+npm test                         # 49 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
@@ -142,6 +150,7 @@ npm run db:test                  # database checks + Layout Editor API, rolled b
 - **Split / merge** only on empty, active cells. A merged-away cell is marked `merged`, so regeneration does not bring it back.
 - **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
 - **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
+- **A cell on an open opening count takes no goods** (trigger on `stock_movements`), so nothing is counted twice.
 - **Pallet / LPN tracking** is a per-warehouse switch (`track_handling_units`); moving a handling unit moves what is on it.
 - **Tenants** are isolated by RLS plus composite foreign keys, so even code that bypasses RLS cannot link rows across companies.
 
@@ -173,6 +182,10 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
 | POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |
 | POST | `/api/movements` | Receive, pick, transfer |
+| GET · DELETE | `/api/warehouses/:id/opening` | The open count sheet and the confirmed ones; throw the open one away |
+| POST | `/api/warehouses/:id/opening/import` | `{ rows, save }`: what each row would do, or put them all on the count sheet |
+| PUT · POST · DELETE | `/api/warehouses/:id/opening/counts` · `/lines` · `/lines/:lineId` | Save counts; add goods that were found; take a line off |
+| POST | `/api/warehouses/:id/opening/confirm` | `{ revision }`: post the counted quantities as stock |
 | POST · DELETE | `/api/templates` · `/api/templates/:id` | Make a template with its own size and capacity; delete one no layout has used |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
 | GET | `/api/warehouses/:id/layout` | The draft (or the published layout to start from), zones, templates |

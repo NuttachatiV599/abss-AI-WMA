@@ -51,7 +51,7 @@ const packRow = (k = {}) => `<div class="pack">
 /** Edits `p`, or with null asks for a new product. */
 function openProduct(p = null) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'product';
+  dialog.className = 'product wide';
   const measure = (name, label, value, step = 1) => `<label>${label} <input name="${name}" type="number" min="${step}" step="${step}" inputmode="decimal" value="${value ?? ''}"></label>`;
   dialog.innerHTML = `<form class="form">
     <h2>${p ? `แก้ไข ${esc(p.sku)}` : 'เพิ่มสินค้า'}</h2>

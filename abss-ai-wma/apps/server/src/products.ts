@@ -4,6 +4,7 @@
 
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
+import { blank, flag, number, text, unit } from './fields.ts';
 
 export interface Pack { uom: string; factor: number; barcode: string | null }
 export interface Product {
@@ -24,20 +25,16 @@ export interface RowResult { row: number; sku: string; name: string; action: 'cr
 
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_PACKS = 10;
+// it moved, or an opening count names it
+const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id))`;
 
-// Units are stored as codes, because a cell's capacity unit (CAN, PALLET) must match a product's unit exactly.
-const THAI_UNITS: Record<string, string> = {
-  ชิ้น: 'PCS', อัน: 'PCS', ปี๊บ: 'CAN', กระป๋อง: 'CAN', ขวด: 'BOTTLE', ถุง: 'BAG', กระสอบ: 'SACK', ม้วน: 'ROLL', ถัง: 'DRUM',
-  กล่อง: 'BOX', แพ็ค: 'PACK', แพ็ก: 'PACK', โหล: 'DOZEN', ลัง: 'CASE', พาเลท: 'PALLET', พาเลต: 'PALLET', กก: 'KG', 'กก.': 'KG', กิโลกรัม: 'KG', ลิตร: 'L',
-};
-
-/** Every product with its stock across all warehouses. `used`: it has stock history, so it stays, and so does its base unit. */
+/** Every product with its stock across all warehouses. `used`: it has stock history or is being counted, so it stays, and so does its base unit. */
 export async function listProducts(tx: Tx) {
   return (await tx.query(
     `SELECT p.id, p.sku, p.name, p.category, p.base_uom, p.width_mm, p.depth_mm, p.height_mm, p.weight_kg, p.lot_control, p.expiry_control,
             (SELECT u.barcode FROM product_uoms u WHERE u.product_id = p.id AND u.uom = p.base_uom) AS barcode,
             coalesce(k.uoms, '[]') AS uoms, coalesce(k.packs, '[]') AS packs, coalesce(i.qty, 0) AS on_hand,
-            EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) AS used
+            ${USED} AS used
        FROM products p
        LEFT JOIN (SELECT u.product_id, json_agg(u.uom ORDER BY u.factor_to_base, u.uom) AS uoms,
                          json_agg(json_build_object('uom', u.uom, 'factor', u.factor_to_base, 'barcode', u.barcode) ORDER BY u.factor_to_base, u.uom) AS packs
@@ -67,7 +64,7 @@ export async function updateProduct(tx: Tx, id: string, input: ProductInput, act
 export async function deleteProduct(tx: Tx, id: string, actor: string) {
   const [product] = await load(tx, 'id', [id], true);
   if (!product) throw httpError(404, 'ไม่พบสินค้านี้');
-  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติรับ-เบิกแล้ว ลบไม่ได้`);
+  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติสต็อกหรืออยู่ในใบนับแล้ว ลบไม่ได้`);
   await tx.query('DELETE FROM products WHERE id = $1', [id]);
   await auditAll(tx, 'delete', [{ before: product, after: null }], actor);
   return { ok: true };
@@ -119,8 +116,7 @@ export async function importProducts(tx: Tx, input: { rows?: SheetRow[]; save?: 
 
 // ───────────────────────────── one record, checked ─────────────────────────────
 
-const BASE_FIXED = (p: Product) => `${p.sku} มีประวัติสต็อกเป็น ${p.baseUom} แล้ว เปลี่ยนหน่วยนับหลักไม่ได้`;
-const blank = (v: unknown) => v === undefined || v === null || String(v).trim() === '';
+const BASE_FIXED = (p: Product) => `${p.sku} มีสต็อกหรือใบนับเป็น ${p.baseUom} แล้ว เปลี่ยนหน่วยนับหลักไม่ได้`;
 
 /** The checked, normalised product, or an error that names the field. */
 function complete(input: ProductInput, id: string): Product {
@@ -162,39 +158,11 @@ function fromSheet(row: SheetRow, before: Product | null): ProductInput {
   return { ...before, ...said, packs: [...packs.values()] };
 }
 
-function text(v: unknown, what: string, max: number, required = true): string | null {
-  const s = String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  if (!s && required) throw httpError(400, `ใส่${what === 'SKU' ? ' ' : ''}${what}`);
-  if (s.length > max) throw httpError(400, `${what}ยาวเกิน ${max} ตัวอักษร`);
-  if (/[\u0000-\u001f\u007f]/.test(s)) throw httpError(400, `${what}มีอักขระที่ใช้ไม่ได้`);
-  return s || null;
-}
-function unit(v: unknown, what: string): string {
-  const s = String(v ?? '').normalize('NFC').trim();
-  const code = THAI_UNITS[s] ?? s.toUpperCase();
-  if (!code) throw httpError(400, `ใส่${what}`);
-  if (!/^[A-Z0-9]{1,12}$/.test(code)) throw httpError(400, `${what} "${s.slice(0, 20)}" ใช้ไม่ได้ ใช้ A-Z, 0-9 ไม่เกิน 12 ตัว เช่น PCS, CASE, PALLET`);
-  return code;
-}
 function barcode(v: unknown): string | null {
   const s = String(v ?? '').trim();
   if (!s) return null;
   if (!/^[\x21-\x7e]{1,60}$/.test(s)) throw httpError(400, 'บาร์โค้ดใช้ได้เฉพาะตัวเลข อังกฤษ และสัญลักษณ์ ไม่เกิน 60 ตัว ไม่มีช่องว่าง');
   return s;
-}
-function number(v: unknown, what: string, max: number, decimals: number): number | null {
-  if (blank(v)) return null;
-  const n = typeof v === 'number' ? v : Number(String(v).trim().replace(/,(?=\d{3}(\D|$))/g, ''));
-  const rounded = Math.round(n * 10 ** decimals) / 10 ** decimals;
-  if (!(rounded > 0 && rounded <= max)) throw httpError(400, `${what} ต้องเป็นตัวเลขมากกว่า 0 ไม่เกิน ${max.toLocaleString('en')}`);
-  return rounded;
-}
-function flag(v: unknown, what: string): boolean {
-  if (typeof v === 'boolean') return v;
-  const s = String(v ?? '').trim().toLowerCase();
-  if (['ใช่', 'มี', 'y', 'yes', 'true', '1', 'x', '✓'].includes(s)) return true;
-  if (['', 'ไม่', 'ไม่ใช่', 'ไม่มี', 'n', 'no', 'false', '0', '-'].includes(s)) return false;
-  throw httpError(400, `${what}ให้ใส่ ใช่ หรือ ไม่`);
 }
 const byFactor = (a: Pack, b: Pack) => a.factor - b.factor || (a.uom < b.uom ? -1 : 1);
 
@@ -220,7 +188,7 @@ async function load(tx: Tx, key: 'id' | 'sku', values: string[], lock: boolean):
 }
 
 async function usedIds(tx: Tx, ids: string[]): Promise<Set<string>> {
-  const { rows } = await tx.query('SELECT p.id FROM products p WHERE p.id = ANY($1) AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id)', [ids]);
+  const { rows } = await tx.query(`SELECT p.id FROM products p WHERE p.id = ANY($1) AND ${USED}`, [ids]);
   return new Set(rows.map((r) => r.id));
 }
 

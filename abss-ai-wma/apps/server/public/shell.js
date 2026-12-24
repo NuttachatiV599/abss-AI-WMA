@@ -12,6 +12,7 @@ const NAV = [
     { id: 'twin', href: '/#cell', label: 'คลัง 3D', icon: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>' },
     { id: 'move', href: '/#move', label: 'รับ / เบิก', role: 'operator', icon: '<path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/>' },
     { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
+    { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', role: 'operator', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
     { id: 'products', href: '/products.html', label: 'สินค้า', icon: '<path d="m3 12 9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.3"/>' },
