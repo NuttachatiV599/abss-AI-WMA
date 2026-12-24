@@ -86,6 +86,9 @@ async function readXlsx(bytes) {
 }
 const columnIndex = (ref) => [...ref.replace(/\d+/g, '')].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 
+/** The day number Excel stores for `YYYY-MM-DD`; '' stays ''. */
+export const toExcelDate = (iso) => (iso ? Date.parse(`${iso}T00:00:00Z`) / 86_400_000 + 25569 : '');
+
 /** The files of a zip, by path, unpacked when asked for. */
 function unzip(bytes) {
   const view = new DataView(bytes.buffer);
@@ -112,11 +115,12 @@ function unzip(bytes) {
 
 /**
  * An .xlsx of one sheet as a Blob. `columns` are `[{ title, width, format }]`; format 'text' keeps "0012" and "2611-01"
- * as typed, also in the empty rows people fill in, and 'date' shows a date. `rows` are arrays of text.
+ * as typed, also in the empty rows people fill in, and 'date' shows a date. `rows` are arrays of text and numbers;
+ * a date is a number from toExcelDate().
  */
 export function writeXlsx(sheetName, columns, rows) {
   const xml = (v) => String(v).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const cell = (v, style) => (v === '' ? '' : `<c${style ? ` s="${style}"` : ''} t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`);
+  const cell = (v, style) => (v === '' ? '' : typeof v === 'number' ? `<c${style ? ` s="${style}"` : ''}><v>${v}</v></c>` : `<c${style ? ` s="${style}"` : ''} t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`);
   const STYLES = { text: 1, date: 2 };
   const main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
   const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

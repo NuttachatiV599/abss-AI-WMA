@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · แผนสำรอง</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/backup.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>แผนสำรอง</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="page">
+    <p id="msg" class="msg" role="status"></p>
+    <div id="offline" class="offline" role="alert" hidden></div>
+
+    <div id="work" class="work" hidden>
+      <div class="tools">
+        <section class="card">
+          <h2>สต็อกประจำวัน</h2>
+          <p id="as-of"></p>
+          <button id="download" type="button">ดาวน์โหลด Excel</button>
+          <p id="last-export" class="muted small"></p>
+        </section>
+
+        <form id="choices" class="card form">
+          <h2>พิมพ์ชุดทำงานด้วยกระดาษ</h2>
+          <div id="kinds" class="kinds"></div>
+          <button>พิมพ์</button>
+          <p class="muted small">กระดาษ A4 แนวตั้ง</p>
+        </form>
+
+        <section class="card">
+          <h2>หาของในสำเนานี้</h2>
+          <input id="find" type="search" aria-label="หาของในสำเนานี้" placeholder="SKU ชื่อสินค้า Lot หรือรหัสช่อง" autocapitalize="off" spellcheck="false">
+          <div id="found" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div id="sheets" class="sheets" aria-label="ตัวอย่างก่อนพิมพ์"></div>
+    </div>
+  </main>
+
+  <script type="module" src="/backup.js"></script>
+</body>
+</html>

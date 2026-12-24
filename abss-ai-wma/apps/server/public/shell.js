@@ -4,6 +4,7 @@
 // tools, and <main>. Its script starts with `await openPage('<id in NAV>')`. To add a page: add its line to NAV.
 
 import { $, api, esc, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
+import { forgetCopies, keepCopies } from './offline-copy.js';
 import { chooseWarehouse, showSwitcher } from './warehouses.js';
 
 // `role` is the lowest role that sees the item and may open the page; the API checks again on every request.
@@ -16,6 +17,7 @@ const NAV = [
     { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
     { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', role: 'operator', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
     { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', role: 'operator', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
+    { id: 'backup', href: '/backup.html', label: 'แผนสำรอง', icon: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6z"/><path d="M12 8v4.5M12 15.8v.2"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
     { id: 'products', href: '/products.html', label: 'สินค้า', icon: '<path d="m3 12 9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.3"/>' },
@@ -38,8 +40,9 @@ const drawer = matchMedia('(max-width: 900px)');
 /**
  * Draws the frame, signs in and picks the warehouse: { me, warehouses, warehouse }, or null after showing why not.
  * `beforeLeave` finishes the page's own saving before the menu goes elsewhere; if it throws, the page stays.
+ * `onUnreachable` lets a page work without the system: it runs instead of the gate when nothing answers.
  */
-export async function openPage(id, { beforeLeave = async () => {} } = {}) {
+export async function openPage(id, { beforeLeave = async () => {}, onUnreachable } = {}) {
   drawFrame(id, beforeLeave);
   try {
     const me = await signIn();
@@ -51,11 +54,19 @@ export async function openPage(id, { beforeLeave = async () => {} } = {}) {
     const warehouse = chooseWarehouse(warehouses, me);
     if (warehouse) for (const a of document.querySelectorAll('#side a[href^="/"]')) a.search = `?warehouse=${warehouse.id}`;
     if ($('#warehouse')) showSwitcher({ warehouses, current: warehouse, beforeLeave });
+    keepCopies(me, warehouse);
     return { me, warehouses, warehouse };
   } catch (e) {
-    return gate('เชื่อมต่อไม่ได้', e.message), null;
+    if (!unreachable(e)) return gate('เปิดหน้านี้ไม่ได้', e.message), null;
+    if (onUnreachable) return onUnreachable(e), null;
+    gate('เชื่อมต่อระบบไม่ได้', 'ลองโหลดหน้านี้ใหม่ ถ้ายังไม่ได้ ใช้สต็อกล่าสุดที่เก็บไว้ในเครื่องนี้ทำงานต่อบนกระดาษ');
+    document.querySelector('.gate .card').insertAdjacentHTML('beforeend', '<p><a class="button" href="/backup.html">เปิดแผนสำรอง</a></p>');
+    return null;
   }
 }
+
+/** No answer at all, or the server or its database is down; not a refusal. */
+const unreachable = (e) => e.status === undefined || e.status >= 500;
 
 /** Covers the page, not the menu, with a reason why it cannot be used. */
 export function gate(title, text, me) {
@@ -73,6 +84,7 @@ export function gate(title, text, me) {
 async function signIn() {
   let me;
   try { me = await api('/api/me'); } catch (e) {
+    if (unreachable(e)) throw e;
     setRank(-1);
     return gate('เข้าสู่ระบบไม่สำเร็จ', e.status === 401 ? 'กรุณาเปิดผ่านลิงก์ที่มีการ login (Cloudflare Access) อีกครั้ง' : e.message), null;
   }
@@ -163,6 +175,7 @@ function drawFrame(id, beforeLeave) {
     if (a.getAttribute('href').startsWith('#')) return;
     e.preventDefault();
     try { await beforeLeave(); } catch { return; } // the page says why
+    if (a.closest('#me')) await forgetCopies(); // signing out leaves no stock behind on this device
     location.href = a.href;
   });
 }
