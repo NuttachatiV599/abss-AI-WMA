@@ -8,7 +8,9 @@ import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
+import { requireTrace } from './goods.ts';
 import { pickFifo } from './pick.ts';
+import { lockArrivals, putAway } from './putaway.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
@@ -190,10 +192,12 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
-    const product = (await tx.query('SELECT id, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
+    const product = (await tx.query('SELECT id, sku, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
-    if (b.type === 'receive' && product.lot_control && !b.lotNo?.trim()) throw httpError(400, `${b.sku} คุม Lot: ใส่ Lot ก่อนรับเข้า`);
-    if (b.type === 'receive' && product.expiry_control && !b.expiryDate) throw httpError(400, `${b.sku} คุมวันหมดอายุ: ใส่วันหมดอายุก่อนรับเข้า`);
+    if (b.type === 'receive') {
+      requireTrace(product, b.lotNo, b.expiryDate);
+      await lockArrivals(tx, b.warehouseId);
+    }
     // KEY SHARE: the cell cannot be retired by a layout publish or template edit until this movement commits.
     const locId = async (code?: string) => {
       if (!code) return null;
@@ -212,6 +216,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // Pick a quantity and let FIFO choose the cells. Called twice by the page: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/pick', (c) => reply(c, 'operator', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
+  app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'operator', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
   app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>

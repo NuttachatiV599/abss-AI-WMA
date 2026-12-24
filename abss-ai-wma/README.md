@@ -52,6 +52,11 @@ What the app does today:
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
 - **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, change capacity on site, split an empty cell into -A / -B.
 - **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
+- **Receiving with suggested cells**: scan a barcode (a hand scanner that types and presses Enter; a pack's barcode also sets the unit) or pick
+  the product, give quantity, Lot and expiry, and leave Location empty. The system fills up a cell that already holds the same Lot and expiry,
+  then empty cells in the zones that store this product, then other empty cells, using as few cells as it can and keeping packs whole.
+  Capacity and, where both are known, the weight limit are respected. Another Lot is never put on top. The cells are numbered on the 3D floor and
+  drawn as full as they will be; **ข้าม** asks for another cell; confirming posts exactly that plan. Naming a Location still works.
 - **FIFO picking**: a pick without a Location lets the system choose the cells, oldest received day first (then the earliest expiry),
   shows them in order and lights them on the 3D floor, and takes exactly that plan on confirmation. Expired goods and closed cells are
   skipped and named. Naming a Location still picks from that cell. Goods keep their received date when they move.
@@ -119,6 +124,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/008_rows_and_cells.sql`, `packages/location-core/src/cells.ts`, `apps/server/src/stock.ts` | Rows of a floor template, which cells a placed rack has, emptying cells before they are deleted |
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
+| `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
@@ -130,7 +136,7 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 49 unit tests
+npm test                         # 54 unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
@@ -186,6 +192,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
 | POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |
 | POST | `/api/movements` | Receive, pick, transfer |
+| POST | `/api/warehouses/:id/putaway` | `{ sku, qty, uom, lotNo, expiryDate, avoid, save, plan }`: which cells to put goods in, or put them there |
 | POST | `/api/warehouses/:id/pick` | `{ sku, qty, uom, save, plan }`: which cells FIFO takes from, or take them |
 | GET · DELETE | `/api/warehouses/:id/opening` | The open count sheet and the confirmed ones; throw the open one away |
 | POST | `/api/warehouses/:id/opening/import` | `{ rows, save }`: what each row would do, or put them all on the count sheet |
@@ -200,4 +207,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-PO / order documents on top of `post_stock_movement()`, pathfinding and slotting.
+PO / order documents on top of `post_stock_movement()`, pathfinding, and slotting by how often a product is picked.

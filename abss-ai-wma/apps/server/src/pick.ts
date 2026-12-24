@@ -2,9 +2,9 @@
 
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
-import { blank, number, text, unit } from './fields.ts';
+import { readGoods, round, type GoodsInput } from './goods.ts';
 
-export interface PickInput { sku?: string; qty?: unknown; uom?: string; lotNo?: string; refDoc?: string; save?: boolean; plan?: string }
+export interface PickInput extends GoodsInput { save?: boolean; plan?: string }
 /** Quantities are in the product's base unit. */
 export interface PickPlan {
   /** Names this exact plan: saving takes what the person saw, or nothing. */
@@ -15,21 +15,8 @@ export interface PickPlan {
   skipped: { code: string; qty: number; reason: 'expired' | 'closed' }[];
 }
 
-const MAX_QTY = 10_000_000;
-const round = (n: number) => Math.round(n * 1000) / 1000;
-
 export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, actor: string): Promise<PickPlan> {
-  const sku = String(input.sku ?? '').trim().toUpperCase();
-  const product = (await tx.query('SELECT id, base_uom FROM products WHERE sku = $1', [sku])).rows[0];
-  if (!product) throw httpError(400, `ไม่พบสินค้า ${sku}`);
-  const uom = blank(input.uom) ? product.base_uom : unit(input.uom, 'หน่วย');
-  const factor = uom === product.base_uom ? 1
-    : (await tx.query('SELECT factor_to_base FROM product_uoms WHERE product_id = $1 AND uom = $2', [product.id, uom])).rows[0]?.factor_to_base;
-  if (!factor) throw httpError(400, `${sku} ไม่มีหน่วย ${uom}`);
-  const qty = number(input.qty, 'จำนวน', MAX_QTY, 3);
-  if (qty === null) throw httpError(400, 'ใส่จำนวน');
-  const lotNo = text(input.lotNo, 'Lot', 40, false);
-  const refDoc = text(input.refDoc, 'เอกสารอ้างอิง', 60, false);
+  const { product, baseQty: wanted, lotNo, refDoc } = await readGoods(tx, input);
 
   // Lock first, read second: two pickers cannot be promised the same goods.
   if (input.save) await tx.query('SELECT 1 FROM inventory WHERE warehouse_id = $1 AND product_id = $2 ORDER BY id FOR UPDATE', [warehouseId, product.id]);
@@ -41,7 +28,6 @@ export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, ac
       WHERE i.warehouse_id = $1 AND i.product_id = $2 AND i.stock_status = 'good' AND i.qty > i.qty_reserved AND ($3::text IS NULL OR i.lot_no = $3)
       ORDER BY received, i.expiry_date NULLS LAST, i.received_at, l.pick_sequence NULLS LAST, l.code, i.id`, [warehouseId, product.id, lotNo]);
 
-  const wanted = round(qty * factor);
   const skipped: PickPlan['skipped'] = [];
   const taken: { row: Record<string, any>; qty: number }[] = [];
   let left = wanted;

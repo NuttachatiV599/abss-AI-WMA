@@ -46,13 +46,17 @@ function clearWorld() {
   state.cells.clear();
 }
 
-function label(text, size = 1.2) {
+function label(text, size = 1.2, badge = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 256; canvas.height = 128;
   const g = canvas.getContext('2d');
   g.font = '600 72px "IBM Plex Sans Thai", sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#2b59c3';
+  if (badge) {
+    g.fillStyle = '#1d2433';
+    g.beginPath(); g.arc(128, 64, 60, 0, 2 * Math.PI); g.fill();
+  }
+  g.fillStyle = badge ? '#fff' : '#2b59c3';
   g.fillText(text, 128, 64);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthWrite: false }));
   sprite.scale.set(size * 2, size, 1);
@@ -91,11 +95,10 @@ function buildScene(data) {
 
     // fill: height = share of capacity used, sitting on the cell floor
     const ratio = loc.capacity_qty ? Math.min(loc.qty_in_capacity_uom / loc.capacity_qty, 1) : (loc.occupancy === 'empty' ? 0 : 1);
-    const fillH = Math.max(ratio, 0.04) * h * 0.9;
     const fill = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.88, fillH, d * 0.88),
+      new THREE.BoxGeometry(w * 0.88, 1, d * 0.88),
       new THREE.MeshStandardMaterial({ color: COLORS[loc.occupancy] ?? COLORS.unknown, transparent: true, opacity: loc.occupancy === 'empty' ? 0.35 : 0.92 }));
-    fill.position.y = -h * 0.48 + fillH / 2;
+    setFill(fill, h, ratio);
     fill.userData.locationId = loc.id;
     cell.add(fill);
 
@@ -105,7 +108,7 @@ function buildScene(data) {
     cell.add(hit);
 
     world.add(cell);
-    state.cells.set(loc.id, { loc, frame, fill, hit });
+    state.cells.set(loc.id, { loc, frame, fill, hit, ratio });
   }
 
   // one label per rack row: zone + row, above its first cell
@@ -124,6 +127,11 @@ function buildScene(data) {
   camera.far = Math.max(500, 4 * Math.max(W, L));
   camera.updateProjectionMatrix();
   applyHighlight();
+}
+
+function setFill(fill, cellHeight, ratio) {
+  fill.scale.y = Math.max(Math.min(ratio, 1), 0.04) * cellHeight * 0.9;
+  fill.position.y = -cellHeight * 0.48 + fill.scale.y / 2;
 }
 
 // Floor markings from the published layout: zone tape as a red outline, aisles as a pale strip.
@@ -188,7 +196,7 @@ $('#search').addEventListener('submit', async (e) => {
   applyHighlight();
   if (state.matches.size === 1) select([...state.matches][0]);
 });
-$('#clear').addEventListener('click', clearSearch);
+$('#clear').addEventListener('click', () => (plan ? dropPlan() : clearSearch()));
 function clearSearch() {
   state.matches = null;
   $('#q').value = '';
@@ -325,46 +333,135 @@ function syncMoveFields({ keepUnit = false } = {}) {
   if (p && !keepUnit) moveForm.uom.innerHTML = [p.base_uom, ...p.uoms].map((u) => `<option>${u}</option>`).join('');
   const hint = $('#fifo-hint');
   hint.hidden = type !== 'pick';
-  hint.textContent = byFifo() ? 'เว้นว่าง: ระบบเลือกช่องที่รับเข้าก่อนให้ (FIFO)' : 'เลือกช่องเอง ไม่ได้เรียงตาม FIFO';
-  moveForm.fromCode.required = type === 'transfer';
+  hint.textContent = planner() ? 'เว้นว่าง: ระบบเลือกช่องที่รับเข้าก่อนให้ (FIFO)' : 'เลือกช่องเอง ไม่ได้เรียงตาม FIFO';
+  $('#putaway-hint').hidden = type !== 'receive';
+  moveForm.fromCode.required = moveForm.toCode.required = type === 'transfer';
   submitLabel();
 }
 moveForm.type.addEventListener('change', () => syncMoveFields());
 moveForm.sku.addEventListener('change', () => syncMoveFields());
-moveForm.addEventListener('input', () => { dropPlan(); syncMoveFields({ keepUnit: true }); });
+moveForm.addEventListener('input', () => { avoid.clear(); dropPlan(); syncMoveFields({ keepUnit: true }); });
 
-// ───────────────────────── FIFO pick ─────────────────────────
-// Without a cell, a pick asks the server which cells to take from, shows them here and on the 3D floor, and saves
+// A hand scanner types the code and presses Enter; so can a person. A pack's barcode also sets the unit.
+$('#scan').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const code = e.target.value.trim();
+  if (!code) return;
+  const msg = $('#move-msg');
+  const found = findProduct(code);
+  msg.className = 'msg err';
+  msg.textContent = found ? '' : `ไม่พบบาร์โค้ดหรือ SKU ${code}`;
+  if (!found) return e.target.select();
+  e.target.value = '';
+  moveForm.sku.value = found.product.sku;
+  syncMoveFields();
+  moveForm.uom.value = found.uom;
+  moveForm.qty.focus();
+});
+function findProduct(code) {
+  for (const product of state.products) {
+    if (product.barcode === code || product.sku === code.toUpperCase()) return { product, uom: product.base_uom };
+    const pack = product.packs.find((k) => k.barcode === code);
+    if (pack) return { product, uom: pack.uom };
+  }
+  return null;
+}
+
+// ───────────────────────── plans: where to pick from, where to put ─────────────────────────
+// Without a cell, a pick or a receipt asks the server for a plan, shows it here and on the 3D floor, and saves
 // exactly that plan on the second press.
 let plan = null;
-const byFifo = () => moveForm.type.value === 'pick' && !moveForm.fromCode.value.trim();
-const pickUrl = () => `/api/warehouses/${state.warehouse.id}/pick`;
-const pickInput = () => ({ sku: moveForm.sku.value, qty: moveForm.qty.value, uom: moveForm.uom.value, lotNo: moveForm.lotNo.value, refDoc: moveForm.refDoc.value });
+const avoid = new Set(); // cells the person says cannot take the goods
+const marks = new THREE.Group();
+scene.add(marks);
+
+const PLANNERS = {
+  pick: {
+    path: 'pick', cell: 'fromCode', ask: 'หาช่องตาม FIFO', confirm: 'ยืนยันเบิกตามนี้', hits: (n) => `หยิบจาก ${n} ช่อง`,
+    done: (f, r) => `เบิกแล้ว: ${f.sku} ${f.qty} ${f.uom} จาก ${r.lines.length} รายการ`,
+    html: (p) => `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot</th><th class="num">หยิบ</th></tr></thead><tbody>
+      ${p.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">รับ ${l.receivedDate}${l.expiryDate ? `<br>หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(p.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
+      </tbody></table>
+      ${p.skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${fmt(s.qty)} ${esc(p.uom)}: ${s.reason === 'expired' ? 'หมดอายุแล้ว' : 'ช่องปิดอยู่'}</p>`).join('')}`,
+  },
+  receive: {
+    path: 'putaway', cell: 'toCode', ask: 'แนะนำช่องวาง', confirm: 'ยืนยันวางตามนี้', hits: (n) => `วางใน ${n} ช่อง`,
+    done: (f, r) => `รับเข้าแล้ว: ${f.sku} ${f.qty} ${f.uom} ที่ ${r.lines.map((l) => l.code).join(', ')}`,
+    html: (p) => `<h3>วางตามนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th class="num">วาง</th><th></th></tr></thead><tbody>
+      ${p.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}<div class="muted small">${l.reason === 'same-lot' ? 'เติมของล็อตเดียวกัน' : 'ช่องว่าง'}</div></td><td class="num">${fmt(l.qty)} ${esc(p.uom)}<div class="muted small">หลังวาง ${fmt(l.after)}/${fmt(l.capacity)} ${esc(l.capacityUom)}</div></td>
+        <td class="num"><button type="button" class="ghost skip" data-skip="${l.locationId}" aria-label="ข้าม ${esc(l.code)} หาช่องอื่น">ข้าม</button></td></tr>`).join('')}
+      </tbody></table>
+      ${p.expired ? '<p class="small msg err">วันหมดอายุผ่านไปแล้ว ของนี้จะไม่ถูกเลือกตอนเบิก FIFO</p>' : ''}
+      ${avoid.size ? `<p class="small muted">ข้ามไป ${avoid.size} ช่อง</p>` : ''}`,
+  },
+};
+/** How to plan what the form asks for, or null when the person names the cell. */
+function planner() {
+  const p = PLANNERS[moveForm.type.value];
+  return p && !moveForm[p.cell].value.trim() ? p : null;
+}
+const askPlan = (p, more) => api(`/api/warehouses/${state.warehouse.id}/${p.path}`, { method: 'POST', body: JSON.stringify({
+  ...Object.fromEntries(['sku', 'qty', 'uom', 'lotNo', 'expiryDate', 'refDoc'].map((k) => [k, moveForm[k].value])), avoid: [...avoid], ...more }) });
 
 function dropPlan() {
   if (!plan) return;
   plan = null;
   $('#plan').hidden = true;
+  unmark();
   clearSearch();
   submitLabel();
 }
 function submitLabel() {
-  moveForm.querySelector('button[type="submit"]').textContent = plan ? 'ยืนยันเบิกตามนี้' : byFifo() ? 'หาช่องตาม FIFO' : 'บันทึก';
+  const p = planner();
+  moveForm.querySelector('button[type="submit"]').textContent = !p ? 'บันทึก' : plan ? p.confirm : p.ask;
 }
-function showPlan(result) {
+function showPlan(p, result) {
   plan = result;
   const el = $('#plan');
   el.hidden = false;
-  el.innerHTML = `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot</th><th class="num">หยิบ</th></tr></thead><tbody>
-    ${plan.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">รับ ${l.receivedDate}${l.expiryDate ? `<br>หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(plan.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
-    </tbody></table>
-    ${plan.skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${fmt(s.qty)} ${esc(plan.uom)}: ${s.reason === 'expired' ? 'หมดอายุแล้ว' : 'ช่องปิดอยู่'}</p>`).join('')}`;
+  el.innerHTML = p.html(plan);
   state.matches = new Set(plan.lines.map((l) => l.locationId));
-  $('#hits').textContent = `หยิบจาก ${state.matches.size} ช่อง`;
+  $('#hits').textContent = p.hits(state.matches.size);
   $('#clear').hidden = false;
+  mark(plan.lines);
   applyHighlight();
   submitLabel();
+  moveForm.querySelector('button[type="submit"]').scrollIntoView({ block: 'nearest' });
 }
+/** Numbers the plan's cells on the 3D floor like the list does, and fills them to where they will be after a receipt. */
+function mark(lines) {
+  unmark();
+  lines.forEach((l, i) => {
+    const cell = state.cells.get(l.locationId);
+    if (!cell) return;
+    if (l.capacity) setFill(cell.fill, cell.loc.height_mm / 1000, l.after / l.capacity);
+    const number = label(String(i + 1), 0.9, true);
+    number.material.depthTest = false;
+    number.renderOrder = 1;
+    number.position.copy(cell.hit.getWorldPosition(new THREE.Vector3()));
+    marks.add(number);
+  });
+}
+function unmark() {
+  for (const m of marks.children) { m.material.map.dispose(); m.material.dispose(); }
+  marks.clear();
+  for (const { loc, fill, ratio } of state.cells.values()) setFill(fill, loc.height_mm / 1000, ratio);
+}
+$('#plan').addEventListener('click', async (e) => {
+  const id = e.target.dataset.skip;
+  if (!id) return;
+  const p = planner(), msg = $('#move-msg');
+  avoid.add(id);
+  try {
+    msg.textContent = '';
+    showPlan(p, await askPlan(p));
+  } catch (err) {
+    avoid.delete(id); // the plan on the screen still stands
+    msg.className = 'msg err';
+    msg.textContent = err.message;
+  }
+});
 
 function openMove(type, loc) {
   showTab('move');
@@ -377,6 +474,7 @@ function openMove(type, loc) {
   if (first) { moveForm.sku.value = first.sku; moveForm.lotNo.value = first.lot_no; }
   else if (fits) moveForm.sku.value = fits.sku;
   syncMoveFields();
+  avoid.clear();
   dropPlan();
   moveForm.qty.focus();
 }
@@ -387,17 +485,19 @@ moveForm.addEventListener('submit', async (e) => {
   const msg = $('#move-msg');
   const button = moveForm.querySelector('button[type="submit"]');
   button.disabled = true;
-  if (byFifo()) {
+  const p = planner();
+  if (p) {
     try {
       msg.textContent = '';
-      if (!plan) return showPlan(await api(pickUrl(), { method: 'POST', body: JSON.stringify(pickInput()) }));
-      const done = await api(pickUrl(), { method: 'POST', body: JSON.stringify({ ...pickInput(), save: true, plan: plan.key }) });
+      if (!plan) return showPlan(p, await askPlan(p));
+      const done = await askPlan(p, { save: true, plan: plan.key });
+      avoid.clear();
       dropPlan();
       await reload();
       msg.className = 'msg ok';
-      msg.textContent = `เบิกแล้ว: ${f.sku} ${f.qty} ${f.uom} จาก ${done.lines.length} รายการ`;
+      msg.textContent = p.done(f, done);
     } catch (err) {
-      if (err.details?.key) showPlan(err.details); else dropPlan();
+      if (err.details?.key) showPlan(p, err.details); else dropPlan();
       msg.className = 'msg err';
       msg.textContent = err.message;
     } finally { button.disabled = false; }
