@@ -8,6 +8,7 @@ import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
+import { pickFifo } from './pick.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
@@ -165,7 +166,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     if (!loc) throw httpError(404, 'location not found');
     const stock = (await tx.query(
       `SELECT i.id, p.sku, p.name, p.base_uom, i.lot_no, i.expiry_date, i.stock_status, i.qty, i.qty_reserved, i.received_at
-         FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = $1 ORDER BY i.expiry_date NULLS LAST, i.received_at`,
+         FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = $1 ORDER BY i.received_at, i.expiry_date NULLS LAST`,
       [loc.id])).rows;
     const history = (await tx.query(
       `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.created_at,
@@ -208,6 +209,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       [b.warehouseId, b.type, product.id, b.qty, b.uom, from, to, b.lotNo ?? '', b.expiryDate || null, b.refDoc ?? null, me.email])).rows[0].id;
     return { id };
   }));
+
+  // Pick a quantity and let FIFO choose the cells. Called twice by the page: the plan, then the same plan with save = true.
+  app.post('/api/warehouses/:id/pick', (c) => reply(c, 'operator', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
   app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>

@@ -234,6 +234,8 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
 const STATUS = { active: 'ใช้งาน', blocked: 'ปิดชั่วคราว', damaged: 'ชำรุด' };
 const KIND = { receive: 'รับเข้า', pick: 'เบิก', transfer: 'โอน', adjust: 'ปรับยอด', count: 'นับ', putaway: 'จัดเก็บ', status: 'สถานะ' };
 
+const day = (at) => new Date(at).toLocaleDateString('sv-SE'); // YYYY-MM-DD, like expiry dates
+
 async function select(id) {
   state.selected = id;
   applyHighlight();
@@ -256,7 +258,7 @@ async function select(id) {
     </dl>
     <h3>สินค้าในช่อง</h3>
     ${d.stock.length ? `<table><thead><tr><th>SKU</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}</td><td>${esc(s.lot_no || '–')}</td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}</td></tr>`).join('')}
+      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}</td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
@@ -312,17 +314,57 @@ async function select(id) {
 
 // ───────────────────────── receive / pick ─────────────────────────
 const moveForm = $('#move');
-function syncMoveFields() {
+function syncMoveFields({ keepUnit = false } = {}) {
   const type = moveForm.type.value;
   moveForm.querySelector('[data-for="from"]').hidden = type === 'receive';
   moveForm.querySelector('[data-for="to"]').hidden = type === 'pick';
   const p = state.products.find((x) => x.sku === moveForm.sku.value);
   moveForm.lotNo.required = type === 'receive' && Boolean(p?.lot_control);
   moveForm.expiryDate.required = type === 'receive' && Boolean(p?.expiry_control);
-  if (p) moveForm.uom.innerHTML = [p.base_uom, ...p.uoms].map((u) => `<option>${u}</option>`).join('');
+  moveForm.querySelector('[data-for="expiry"]').hidden = type === 'pick';
+  if (p && !keepUnit) moveForm.uom.innerHTML = [p.base_uom, ...p.uoms].map((u) => `<option>${u}</option>`).join('');
+  const hint = $('#fifo-hint');
+  hint.hidden = type !== 'pick';
+  hint.textContent = byFifo() ? 'เว้นว่าง: ระบบเลือกช่องที่รับเข้าก่อนให้ (FIFO)' : 'เลือกช่องเอง ไม่ได้เรียงตาม FIFO';
+  moveForm.fromCode.required = type === 'transfer';
+  submitLabel();
 }
-moveForm.type.addEventListener('change', syncMoveFields);
-moveForm.sku.addEventListener('change', syncMoveFields);
+moveForm.type.addEventListener('change', () => syncMoveFields());
+moveForm.sku.addEventListener('change', () => syncMoveFields());
+moveForm.addEventListener('input', () => { dropPlan(); syncMoveFields({ keepUnit: true }); });
+
+// ───────────────────────── FIFO pick ─────────────────────────
+// Without a cell, a pick asks the server which cells to take from, shows them here and on the 3D floor, and saves
+// exactly that plan on the second press.
+let plan = null;
+const byFifo = () => moveForm.type.value === 'pick' && !moveForm.fromCode.value.trim();
+const pickUrl = () => `/api/warehouses/${state.warehouse.id}/pick`;
+const pickInput = () => ({ sku: moveForm.sku.value, qty: moveForm.qty.value, uom: moveForm.uom.value, lotNo: moveForm.lotNo.value, refDoc: moveForm.refDoc.value });
+
+function dropPlan() {
+  if (!plan) return;
+  plan = null;
+  $('#plan').hidden = true;
+  clearSearch();
+  submitLabel();
+}
+function submitLabel() {
+  moveForm.querySelector('button[type="submit"]').textContent = plan ? 'ยืนยันเบิกตามนี้' : byFifo() ? 'หาช่องตาม FIFO' : 'บันทึก';
+}
+function showPlan(result) {
+  plan = result;
+  const el = $('#plan');
+  el.hidden = false;
+  el.innerHTML = `<h3>หยิบตามลำดับนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th>Lot / รับเมื่อ</th><th class="num">หยิบ</th></tr></thead><tbody>
+    ${plan.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}</td><td>${esc(l.lotNo || '–')}<div class="muted small">${l.receivedDate}${l.expiryDate ? ` · หมดอายุ ${l.expiryDate}` : ''}</div></td><td class="num">${fmt(l.qty)} ${esc(plan.uom)}<div class="muted small">จาก ${fmt(l.available)}</div></td></tr>`).join('')}
+    </tbody></table>
+    ${plan.skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${fmt(s.qty)} ${esc(plan.uom)}: ${s.reason === 'expired' ? 'หมดอายุแล้ว' : 'ช่องปิดอยู่'}</p>`).join('')}`;
+  state.matches = new Set(plan.lines.map((l) => l.locationId));
+  $('#hits').textContent = `หยิบจาก ${state.matches.size} ช่อง`;
+  $('#clear').hidden = false;
+  applyHighlight();
+  submitLabel();
+}
 
 function openMove(type, loc) {
   showTab('move');
@@ -335,6 +377,7 @@ function openMove(type, loc) {
   if (first) { moveForm.sku.value = first.sku; moveForm.lotNo.value = first.lot_no; }
   else if (fits) moveForm.sku.value = fits.sku;
   syncMoveFields();
+  dropPlan();
   moveForm.qty.focus();
 }
 
@@ -344,6 +387,22 @@ moveForm.addEventListener('submit', async (e) => {
   const msg = $('#move-msg');
   const button = moveForm.querySelector('button[type="submit"]');
   button.disabled = true;
+  if (byFifo()) {
+    try {
+      msg.textContent = '';
+      if (!plan) return showPlan(await api(pickUrl(), { method: 'POST', body: JSON.stringify(pickInput()) }));
+      const done = await api(pickUrl(), { method: 'POST', body: JSON.stringify({ ...pickInput(), save: true, plan: plan.key }) });
+      dropPlan();
+      await reload();
+      msg.className = 'msg ok';
+      msg.textContent = `เบิกแล้ว: ${f.sku} ${f.qty} ${f.uom} จาก ${done.lines.length} รายการ`;
+    } catch (err) {
+      if (err.details?.key) showPlan(err.details); else dropPlan();
+      msg.className = 'msg err';
+      msg.textContent = err.message;
+    } finally { button.disabled = false; }
+    return;
+  }
   try {
     await api('/api/movements', { method: 'POST', body: JSON.stringify({
       warehouseId: state.warehouse.id, type: f.type, sku: f.sku, qty: Number(f.qty), uom: f.uom,

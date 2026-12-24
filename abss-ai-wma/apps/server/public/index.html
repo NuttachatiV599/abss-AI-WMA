@@ -71,13 +71,14 @@
             <label>จำนวน <input name="qty" type="number" min="0.001" step="any" required></label>
             <label>หน่วย <select name="uom"></select></label>
           </div>
-          <label data-for="from">จาก Location <input name="fromCode" placeholder="F1-02-03"></label>
+          <label data-for="from">จาก Location <input name="fromCode" placeholder="F1-02-03"><span id="fifo-hint" class="small" hidden></span></label>
           <label data-for="to">ไป Location <input name="toCode" placeholder="F1-02-03"></label>
           <div class="row">
             <label>Lot <input name="lotNo" placeholder="L2612-01"></label>
-            <label>วันหมดอายุ <input name="expiryDate" type="date"></label>
+            <label data-for="expiry">วันหมดอายุ <input name="expiryDate" type="date"></label>
           </div>
           <label>เอกสารอ้างอิง <input name="refDoc" placeholder="PO-0001 / SO-0001"></label>
+          <div id="plan" hidden></div>
           <button type="submit">บันทึก</button>
           <p id="move-msg" class="msg" role="status"></p>
         </form>

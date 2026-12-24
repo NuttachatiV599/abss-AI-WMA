@@ -8,7 +8,7 @@ import { blank, date, number, text, unit } from './fields.ts';
 import { audit } from './rows.ts';
 
 /** One row of the file, as text. */
-export interface OpeningRow { row?: number; code?: string; sku?: string; qty?: string | number; uom?: string; lotNo?: string; expiryDate?: string }
+export interface OpeningRow { row?: number; code?: string; sku?: string; qty?: string | number; uom?: string; lotNo?: string; expiryDate?: string; receivedDate?: string }
 export interface RowResult {
   row: number; code: string; sku: string; name: string; qty: string; action: 'create' | 'update' | 'same' | 'error'; error?: string; warning?: string;
 }
@@ -36,7 +36,7 @@ export async function getOpening(tx: Tx, warehouseId: string) {
 }
 
 interface Line {
-  id: string; code: string; sku: string; name: string; lotNo: string; expiryDate: string | null; uom: string;
+  id: string; code: string; sku: string; name: string; lotNo: string; expiryDate: string | null; receivedDate: string | null; uom: string;
   expected: number; counted: number | null; countedBy: string | null;
   /** Why this line cannot become stock as it is. */
   problem: string | null;
@@ -53,7 +53,7 @@ async function loadLines(tx: Tx, countId: string, only: string[] | null = null):
       WHERE n.count_id = $1 AND ($2::uuid[] IS NULL OR n.id = ANY($2))
       ORDER BY l.pick_sequence NULLS LAST, l.code, p.sku, n.lot_no, n.uom`, [countId, only]);
   return rows.map((r) => ({
-    id: r.id, code: r.code, sku: r.sku, name: r.name, lotNo: r.lot_no, expiryDate: r.expiry_date, uom: r.uom,
+    id: r.id, code: r.code, sku: r.sku, name: r.name, lotNo: r.lot_no, expiryDate: r.expiry_date, receivedDate: r.received_date, uom: r.uom,
     expected: r.expected_qty, counted: r.counted_qty, countedBy: r.counted_by, problem: r.counted_qty === 0 ? null : problemOf(r),
   }));
 }
@@ -94,10 +94,11 @@ export async function importOpening(tx: Tx, warehouseId: string, input: { rows?:
     const bad = results.filter((r) => r.action === 'error');
     if (bad.length > 0) throw httpError(409, `มี ${bad.length} แถวที่นำเข้าไม่ได้ ยังไม่ได้บันทึกอะไร`, bad);
     await tx.query(
-      `INSERT INTO opening_count_lines (count_id, location_id, product_id, lot_no, expiry_date, uom, expected_qty)
-       SELECT $1, "locationId", "productId", "lotNo", "expiryDate", "uom", "qty"
-         FROM jsonb_to_recordset($2::jsonb) AS x("locationId" uuid, "productId" uuid, "lotNo" text, "expiryDate" date, "uom" text, "qty" numeric)
-       ON CONFLICT (count_id, location_id, product_id, lot_no, uom) DO UPDATE SET expected_qty = EXCLUDED.expected_qty`, [count!.id, JSON.stringify(lines)]);
+      `INSERT INTO opening_count_lines (count_id, location_id, product_id, lot_no, expiry_date, received_date, uom, expected_qty)
+       SELECT $1, "locationId", "productId", "lotNo", "expiryDate", "receivedDate", "uom", "qty"
+         FROM jsonb_to_recordset($2::jsonb) AS x("locationId" uuid, "productId" uuid, "lotNo" text, "expiryDate" date, "receivedDate" date, "uom" text, "qty" numeric)
+       ON CONFLICT (count_id, location_id, product_id, lot_no, uom) DO UPDATE
+         SET expected_qty = EXCLUDED.expected_qty, received_date = EXCLUDED.received_date`, [count!.id, JSON.stringify(lines)]);
     if (!isNew) await touch(tx, count!.id);
     await audit(tx, 'opening_count', count!.id, 'import', null, { no: count!.no, rows: rows.length, lines: lines.length }, actor);
   }
@@ -111,9 +112,9 @@ export async function addFoundLine(tx: Tx, warehouseId: string, row: OpeningRow,
   if (result.action === 'error') throw httpError(400, result.error!);
   if (result.action !== 'create') throw httpError(409, `${result.sku} Lot นี้มีในใบนับช่อง ${result.code} แล้ว ใส่จำนวนที่บรรทัดนั้น`);
   const { id } = (await tx.query(
-    `INSERT INTO opening_count_lines (count_id, location_id, product_id, lot_no, expiry_date, uom, counted_qty, counted_by, counted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now()) RETURNING id`,
-    [count.id, line.locationId, line.productId, line.lotNo, line.expiryDate, line.uom, line.qty, actor])).rows[0];
+    `INSERT INTO opening_count_lines (count_id, location_id, product_id, lot_no, expiry_date, received_date, uom, counted_qty, counted_by, counted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now()) RETURNING id`,
+    [count.id, line.locationId, line.productId, line.lotNo, line.expiryDate, line.receivedDate, line.uom, line.qty, actor])).rows[0];
   return { revision: await touch(tx, count.id), lines: await loadLines(tx, count.id, [id]) };
 }
 
@@ -167,8 +168,9 @@ export async function confirmOpening(tx: Tx, warehouseId: string, input: { revis
   await tx.query("UPDATE opening_counts SET status = 'posted', posted_by = $2, posted_at = now() WHERE id = $1", [count.id, actor]);
   const { rows: [{ posted }] } = await tx.query(
     `SELECT count(post_stock_movement($2, 'count', n.product_id, n.counted_qty, n.uom, NULL, n.location_id, n.lot_no, '', n.expiry_date,
-                                      NULL, 'good', 'good', $3, $4))::int AS posted
-       FROM opening_count_lines n WHERE n.count_id = $1 AND n.counted_qty > 0`, [count.id, warehouseId, `OPENING-${count.no}`, actor]);
+                                      NULL, 'good', 'good', $3, $4,
+                                      n.received_date::timestamp AT TIME ZONE w.timezone))::int AS posted
+       FROM opening_count_lines n JOIN warehouses w ON w.id = $2 WHERE n.count_id = $1 AND n.counted_qty > 0`, [count.id, warehouseId, `OPENING-${count.no}`, actor]);
   const different = lines.filter((l) => l.counted !== l.expected).length;
   await audit(tx, 'opening_count', count.id, 'confirm', null, { no: count.no, lines: lines.length, posted, different }, actor);
   return { no: count.no, lines: lines.length, posted, different };
@@ -197,7 +199,7 @@ function countedQty(v: unknown): number | null {
 
 // ───────────────────────────── file rows → count lines ─────────────────────────────
 
-interface NewLine { locationId: string; productId: string; lotNo: string; expiryDate: string | null; uom: string; qty: number }
+interface NewLine { locationId: string; productId: string; lotNo: string; expiryDate: string | null; receivedDate: string | null; uom: string; qty: number }
 interface Product { id: string; sku: string; name: string; base_uom: string; lot_control: boolean; expiry_control: boolean; factors: Record<string, number> }
 const factorOf = (p: Product, uom: string | null): number | undefined => (uom === p.base_uom ? 1 : p.factors[uom ?? '']);
 
@@ -224,7 +226,7 @@ async function resolve(tx: Tx, warehouseId: string, countId: string | null, rows
   const goodsKey = (n: NewLine) => JSON.stringify([n.locationId, n.productId, n.lotNo]);
   const lineKey = (n: NewLine) => JSON.stringify([n.locationId, n.productId, n.lotNo, n.uom]);
   const old = new Map(before.map((n) => {
-    const line: NewLine = { locationId: n.location_id, productId: n.product_id, lotNo: n.lot_no, expiryDate: n.expiry_date, uom: n.uom, qty: n.expected_qty };
+    const line: NewLine = { locationId: n.location_id, productId: n.product_id, lotNo: n.lot_no, expiryDate: n.expiry_date, receivedDate: n.received_date, uom: n.uom, qty: n.expected_qty };
     return [lineKey(line), line];
   }));
   // The balance keeps one expiry date per cell + SKU + Lot, so two dates there would silently lose one.
@@ -251,10 +253,12 @@ async function resolve(tx: Tx, warehouseId: string, countId: string | null, rows
       if (qty === null) throw httpError(400, 'ใส่จำนวน');
       const lotNo = text(r.lotNo, 'Lot', 40, false) ?? '';
       const expiryDate = date(r.expiryDate, 'วันหมดอายุ');
+      const receivedDate = date(r.receivedDate, 'วันที่รับ');
+      if (receivedDate && receivedDate > today()) throw httpError(400, `วันที่รับ ${receivedDate} ยังมาไม่ถึง`);
       if (product.lot_control && !lotNo) throw httpError(400, `${sku} คุม Lot: ใส่ Lot`);
       if (product.expiry_control && !expiryDate) throw httpError(400, `${sku} คุมวันหมดอายุ: ใส่วันหมดอายุ`);
 
-      const line: NewLine = { locationId: cell.id, productId: product.id, lotNo, expiryDate, uom, qty };
+      const line: NewLine = { locationId: cell.id, productId: product.id, lotNo, expiryDate, receivedDate, uom, qty };
       const [key, goods] = [lineKey(line), goodsKey(line)];
       const same = lines.get(key);
       const total = Math.round(((same?.qty ?? 0) + qty) * 1000) / 1000;
@@ -266,6 +270,8 @@ async function resolve(tx: Tx, warehouseId: string, countId: string | null, rows
       if (!known) expiry.set(goods, { date: expiryDate, where: `ที่แถว ${result.row}` });
       if (same) result.warning = `รวมกับแถว ${same.row}`;
       else if (expiryDate && expiryDate < today()) result.warning = 'หมดอายุแล้ว';
+      // one balance has one received date: the oldest, so FIFO never leaves old goods behind
+      line.receivedDate = [same?.receivedDate, receivedDate].filter((d) => d != null).sort()[0] ?? null;
       lines.set(key, { ...line, qty: total, row: same?.row ?? result.row });
       placed.push({ result, key });
     } catch (e: any) {
@@ -278,8 +284,10 @@ async function resolve(tx: Tx, warehouseId: string, countId: string | null, rows
   for (const { result, key } of placed) {
     const was = old.get(key);
     if (!was) continue;
-    result.action = was.qty === lines.get(key)!.qty ? 'same' : 'update';
-    if (result.action === 'update') result.warning ??= `เดิม ${was.qty.toLocaleString('en')}`;
+    const now = lines.get(key)!;
+    now.receivedDate ??= was.receivedDate; // an empty cell in the file does not erase a date
+    result.action = was.qty === now.qty && was.receivedDate === now.receivedDate ? 'same' : 'update';
+    if (was.qty !== now.qty) result.warning ??= `เดิม ${was.qty.toLocaleString('en')}`;
   }
   const over = overfull([...new Map([...old, ...lines]).values()], byId, [...cells.values()]);
   for (const { result, key } of placed) result.warning = [result.warning, over.get(lines.get(key)!.locationId)].filter(Boolean).join(' · ') || undefined;
