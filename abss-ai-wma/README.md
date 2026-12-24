@@ -73,6 +73,12 @@ What the app does today:
   this much", because the system does not know the layers. Racks are always reachable: each cell is taken from its front.
 - **Transfer between cells**: start from the cell (**โอนจากช่องนี้**) or type its code; the form lists the products and Lots in it, and a tap
   fills them in. Received and expiry dates travel with the goods. More than the destination can hold is refused where its capacity can be measured.
+- **Phone page** (`/phone.html`): find, receive and pick without the 3D floor, with one scan button for everything. The camera reads EAN / UPC,
+  Code 128, Code 39, ITF, QR and Data Matrix; several in view, the one nearest the middle counts. The decoder (`zxing-wasm`) is served from our own
+  site and is the same on iPhone and Android. A product shows where it is; a cell shows what is in it. Receiving suggests cells and picking follows
+  FIFO, as on the 3D page; scanning a cell then says whether it is the right one. A pick order is walked one stop at a time, and a scan of the wrong
+  cell or product names the right one. Scans check, they never block: **หยิบแล้ว** also works without labels. Without camera permission a photo
+  of the barcode is read instead. The camera needs https (or localhost).
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
@@ -138,6 +144,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
 | `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/lot-picker.js`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
+| `public/phone.*`, `public/scanner.js`, `public/walk.js` | The phone page; reading codes with the camera; what the phone and 3D walks share |
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
@@ -152,7 +159,7 @@ Needs Node 22.18 or newer (runs TypeScript directly, no build) and PostgreSQL 16
 
 ```bash
 npm install                      # only TypeScript for type checking
-npm test                         # 60 unit tests
+npm test                         # unit tests
 npm run typecheck
 
 export DATABASE_URL=postgresql:///awm_dev
@@ -227,4 +234,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Printing location labels (the phone reads any barcode or QR that holds the Location code), PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

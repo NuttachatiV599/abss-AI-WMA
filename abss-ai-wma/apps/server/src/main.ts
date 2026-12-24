@@ -17,6 +17,7 @@ import { identityFromEnv } from './identity.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 const publicRoot = relative(process.cwd(), join(here, '..', 'public')) || '.';
 const threeRoot = relative(process.cwd(), join(dirname(createRequire(import.meta.url).resolve('three')), '..')); // node_modules/three
+const zxingRoot = relative(process.cwd(), join(dirname(createRequire(import.meta.url).resolve('zxing-wasm/reader')), '..', '..')); // node_modules/zxing-wasm/dist
 
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/awm_dev',
@@ -29,6 +30,7 @@ app.route('/', createApi(() => async () => {
   return { tx: client, release: () => client.release() };
 }, identityFromEnv(process.env)));
 app.use('/vendor/three/*', serveStatic({ root: threeRoot, rewriteRequestPath: (p) => p.replace(/^\/vendor\/three/, '') }));
+app.use('/vendor/zxing/*', serveStatic({ root: zxingRoot, rewriteRequestPath: (p) => p.replace(/^\/vendor\/zxing/, '') }));
 app.use('/*', serveStatic({ root: publicRoot }));
 
 const port = Number(process.env.PORT ?? 3000);

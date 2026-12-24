@@ -1,0 +1,57 @@
+/* The phone page: one column, thumb-sized targets, scan and tabs at the bottom. Colours come from style.css. */
+main.phone { display: flex; flex-direction: column; width: 100%; max-width: 560px; margin: 0 auto; background: var(--panel); }
+.code-form { display: flex; gap: 8px; padding: 10px 14px; }
+.phone input, .phone select { font-size: 16px; min-height: 46px; }
+.phone button, .phone a.button { min-height: 46px; font-size: 16px; }
+.phone a.button { display: inline-flex; align-items: center; justify-content: center; }
+.phone #msg:not(:empty) { margin: 0 14px 8px; padding: 9px 12px; border-radius: 8px; background: #fbe9e7; }
+.phone #msg.ok:not(:empty) { background: #e3f5e9; color: #11723a; }
+.phone-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 20px; }
+.phone h2 { margin: 6px 0; font-size: 18px; } .phone h3 { text-transform: none; letter-spacing: 0; font-size: 14px; }
+.phone .wide { width: 100%; }
+
+.phone-foot { border-top: 1px solid var(--line); padding: 10px 14px calc(6px + env(safe-area-inset-bottom)); }
+#scan { width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; font-weight: 600; border-radius: 12px; }
+.phone-tabs { display: flex; margin-top: 6px; }
+.phone-tabs button { flex: 1; background: none; border: 0; color: var(--muted); border-radius: 8px; }
+.phone-tabs button[aria-current] { color: var(--accent); font-weight: 600; background: #e8eefb; }
+
+/* things to tap: products, cells, orders */
+.taps { display: grid; gap: 8px; margin: 8px 0; }
+.phone .tap { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; white-space: normal; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.tap > span { min-width: 0; overflow-wrap: anywhere; } .tap .num { flex: none; font-weight: 600; white-space: nowrap; }
+.tap small, .plan-line small, .take small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-weight: 600; }
+.phone .move-first { font-size: 14px; } .phone .move-first button.link { min-height: 40px; font-size: 14px; }
+
+/* the goods being received or picked */
+.goods-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; background: #e8eefb; }
+.goods-card > div { min-width: 0; overflow-wrap: anywhere; } .goods-card button { flex: none; }
+.phone fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.phone .form label { font-size: 14px; } .phone .form .where { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.plan-line { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.plan-line > div { flex: 1; min-width: 0; } .plan-line .num { text-align: right; font-weight: 600; white-space: nowrap; }
+.no { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; }
+.checked .no { background: var(--found); }
+
+/* one stop of a walk */
+.stop-card { margin: 12px 0; padding: 14px; border: 2px solid var(--ink); border-radius: 12px; }
+.stop-card.done { border-color: var(--found); }
+.stop-card .code { font-size: 32px; overflow-wrap: anywhere; }
+.verified { color: #11723a; font-weight: 600; }
+.take { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.take > div:first-child { min-width: 0; overflow-wrap: anywhere; } .take .num { flex: none; text-align: right; font-size: 22px; font-weight: 600; }
+.step { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; margin-top: 8px; } .step button { padding: 6px 4px; }
+.phone details { margin: 14px 0; } .phone summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); cursor: pointer; }
+.phone .tap.done { opacity: .55; } .phone .tap[aria-current] { border-color: var(--accent); }
+
+/* the camera (scanner.js) */
+dialog.scanner { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: #000; color: #fff; overflow: hidden; }
+.scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; left: 50%; top: 42%; width: min(88vw, 460px); height: min(38vh, 300px); transform: translate(-50%, -50%); border: 3px solid #fff; border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
+.scan-title { position: absolute; inset: calc(18px + env(safe-area-inset-top)) 16px auto; margin: 0; text-align: center; font-size: 18px; font-weight: 600; }
+.scan-foot { position: absolute; inset: auto 16px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 12px; justify-items: center; text-align: center; font-size: 16px; }
+.scan-foot p { margin: 0; } .scan-foot div { display: flex; gap: 10px; }
+.scan-foot button, .scan-foot .button { min-height: 50px; min-width: 110px; padding: 10px 20px; font-size: 16px; }
+.scan-foot .button { cursor: pointer; border-radius: 6px; background: var(--accent); }
+.scan-foot [aria-pressed="true"] { background: #f0b44c; }

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AWM · มือถือ</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>มือถือ</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="phone">
+    <form id="code-form" class="code-form" autocomplete="off">
+      <input id="code" type="search" autocapitalize="off" spellcheck="false" aria-label="รหัสหรือชื่อ">
+      <button class="ghost">ตกลง</button>
+    </form>
+    <p id="msg" class="msg" role="status"></p>
+
+    <div class="phone-body">
+      <section id="tab-find"></section>
+      <section id="tab-receive" hidden></section>
+      <section id="tab-pick" hidden></section>
+    </div>
+
+    <footer class="phone-foot">
+      <button type="button" id="scan" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8.5v7M12 8.5v7M16 8.5v7"/></svg><span>สแกน</span></button>
+      <nav class="phone-tabs" aria-label="งาน">
+        <button type="button" data-tab="find" aria-current="page">ค้นหา</button>
+        <button type="button" data-tab="receive" class="need-operator">รับเข้า</button>
+        <button type="button" data-tab="pick" class="need-operator">เบิก</button>
+      </nav>
+    </footer>
+  </main>
+
+  <script type="module" src="/phone.js"></script>
+</body>
+</html>
