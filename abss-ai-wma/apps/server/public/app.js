@@ -291,6 +291,7 @@ async function select(id) {
       <button data-act="capacity" class="need-manager">แก้ความจุ</button>
       <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
       ${!d.stock.length && d.status === 'active' && !d.sub_code ? '<button data-act="split" class="need-manager">แบ่งเป็น 2 ช่อง</button>' : ''}
+      <a class="button ghost need-operator" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(d.code)}">พิมพ์ป้าย</a>
       <a class="button ghost need-manager" href="${pageUrl('/layout.html', state.warehouse)}&cell=${d.zone_code}.${d.row_no}.${d.bay_no}.${d.level_no}">ย้ายหรือลบช่องนี้ในผัง</a>
     </div>
     <form id="cap-form" class="form row" hidden>

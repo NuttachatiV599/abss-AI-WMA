@@ -1,0 +1,33 @@
+/* Printing location labels. Colours come from style.css. */
+.work { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; }
+#choices h2 { margin: 0; } #choices h2 ~ h2 { margin-top: 10px; }
+#rows { display: grid; gap: 10px; max-height: 38vh; overflow: auto; padding: 2px; }
+#rows[inert] { opacity: .45; }
+#rows fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#rows .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#rows label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; cursor: pointer; }
+#rows .chips label { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+#rows .chips label:has(:checked) { background: #e8eefb; border-color: var(--accent); }
+#rows input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.print { position: sticky; bottom: 0; display: grid; gap: 6px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.print p { margin: 0; } #count { font-weight: 600; } #count.err { color: var(--danger); font-weight: 400; }
+#print { padding: 10px; }
+
+.sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--shown, 520px)), 1fr)); gap: 16px; }
+.sheets svg { display: block; width: 100%; background: #fff; box-shadow: 0 1px 5px rgba(29, 36, 51, .2); font-weight: 600; content-visibility: auto; }
+.sheets .cut { fill: none; stroke: #aab1bf; stroke-width: .15; stroke-dasharray: 1.5 1.5; }
+
+@media (max-width: 1000px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  #rows label { min-height: 40px; }
+  .print { position: static; }
+}
+
+/* On paper: only the sheets, in their true size. The page size itself is set by labels.js. */
+@media print {
+  body, main.page { display: block; height: auto; padding: 0; overflow: visible; background: #fff; }
+  .side, .bar, #scrim, #msg, #choices { display: none !important; }
+  .work, .sheets { display: block; }
+  .sheets svg { width: var(--paper-width); height: var(--paper-height); box-shadow: none; content-visibility: visible; break-inside: avoid; break-after: page; }
+  .sheets svg:last-child { break-after: auto; }
+}

@@ -79,6 +79,10 @@ What the app does today:
   FIFO, as on the 3D page; scanning a cell then says whether it is the right one. A pick order is walked one stop at a time, and a scan of the wrong
   cell or product names the right one. Scans check, they never block: **หยิบแล้ว** also works without labels. Without camera permission a photo
   of the barcode is read instead. The camera needs https (or localhost).
+- **Location labels** (`/labels.html`, พนักงานคลัง and up): choose zones and rows, or type codes, and print on A4 with cutting lines or on a label
+  printer, one label a page. 100 × 50 mm unless another size is chosen (40–200 mm wide); the code as QR or Code 128, holding the Location code
+  and nothing else. The sheets on the screen are what is printed, in true size; bars are whole dots of a 203 dpi printer, and a label too narrow
+  for its barcode is refused. **พิมพ์ป้าย** in the cell detail prints one cell, for a torn label or a cell that was just split.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
@@ -145,6 +149,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
 | `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/lot-picker.js`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
 | `public/phone.*`, `public/scanner.js`, `public/walk.js` | The phone page; reading codes with the camera; what the phone and 3D walks share |
+| `public/labels.*`, `public/label.js` | Printing location labels: the page, and drawing one label and its sheet in millimetres |
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
@@ -234,4 +239,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-Printing location labels (the phone reads any barcode or QR that holds the Location code), PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
