@@ -1,7 +1,7 @@
 // The phone page: find, receive and pick by scanning, without the 3D floor. One scan button (and one box for typing or a
 // hand scanner) serves every tab; what a code does depends on the tab. The API calls are the ones the 3D page makes.
 
-import { $, api, esc, findProduct, fmt } from './common.js';
+import { $, api, esc, findProduct, fmt, fullBySize } from './common.js';
 import { inFrontNote, movedEarlier } from './in-front.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
@@ -113,10 +113,10 @@ async function showProduct(product) {
 
 async function showCell(id) {
   const d = await api(`/api/locations/${id}`);
-  const used = d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
+  const used = d.fill_share !== undefined ? Math.min(100, d.fill_share * 100) : d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
   $('#tab-find').innerHTML = `
     <div class="code">${esc(d.code)}${STATUS[d.status] === '' ? '' : `<span class="chip ${esc(d.status)}">${esc(STATUS[d.status] ?? d.status)}</span>`}</div>
-    ${d.capacity_qty ? `<div class="meter ${esc(d.occupancy)}"><i style="width:${used}%"></i></div><div class="muted">${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${esc(d.capacity_uom)}</div>` : ''}
+    ${d.capacity_qty ? `<div class="meter ${esc(d.occupancy)}"><i style="width:${used}%"></i></div><div class="muted">${d.fill_share !== undefined ? fullBySize(d) : `${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${esc(d.capacity_uom)}`}</div>` : ''}
     <div class="muted">กว้าง ${fmt(d.width_mm)} × ลึก ${fmt(d.depth_mm)} × สูง ${fmt(d.height_mm)} มม.</div>
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
@@ -130,6 +130,7 @@ async function showCell(id) {
 async function editCell(id) {
   const cell = await api(`/api/locations/${id}`);
   await openCellEditor($('#tab-find'), cell, {
+    products: state.products,
     run: (task) => work(async () => { say(); await task(); }, { unsure: 'ค้นหาช่องนั้นดูก่อนกดซ้ำ' }),
     close: () => work(async () => { say(); await showCell(id); }),
     done: async ({ text, cells, labels }) => {
@@ -149,7 +150,7 @@ const KINDS = {
   receive: {
     path: 'putaway', ask: 'แนะนำช่องวาง', direct: 'บันทึกรับเข้า', confirm: 'ยืนยันวางตามนี้', done: 'รับเข้าแล้ว', put: 'วางที่',
     auto: 'ระบบแนะนำช่องให้ หรือสแกนป้ายช่องที่จะวาง',
-    line: (l) => [l.reason === 'same-lot' ? 'เติมของล็อตเดียวกัน' : 'ช่องว่าง', `หลังวาง ${fmt(l.after)}/${fmt(l.capacity)} ${l.capacityUom}`],
+    line: (l) => [l.reason === 'same-lot' ? 'เติมของล็อตเดียวกัน' : 'ช่องว่าง', `หลังวาง ${fmt(l.after)}/${fmt(l.capacity)} ${l.capacityUom}`, l.bySize && 'คิดจากขนาดสินค้า'],
   },
   pick: {
     path: 'pick', ask: 'หาช่องตาม FIFO', direct: 'ยืนยันเบิก', confirm: 'ยืนยันเบิกตามนี้', done: 'เบิกแล้ว', put: 'จาก',

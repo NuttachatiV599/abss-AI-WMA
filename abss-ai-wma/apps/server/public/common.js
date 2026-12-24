@@ -2,6 +2,8 @@
 
 export const $ = (sel) => document.querySelector(sel);
 export const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+/** A cell whose goods do not count in its unit: how full it is, going by their size. */
+export const fullBySize = (cell) => `เต็มประมาณ ${fmt(Math.round(cell.fill_share * 100))}% คิดจากขนาดสินค้า`;
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const ROLES = ['viewer', 'operator', 'manager', 'admin'];

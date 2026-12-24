@@ -57,6 +57,13 @@ What the app does today:
   then empty cells in the zones that store this product, then other empty cells, using as few cells as it can and keeping packs whole.
   Capacity and, where both are known, the weight limit are respected. Another Lot is never put on top. The cells are numbered on the 3D floor and
   drawn as full as they will be; **ข้าม** asks for another cell; confirming posts exactly that plan. Naming a Location still works.
+- **Capacity from product size** (`packages/location-core/src/capacity.ts`, `src/capacity.ts`): in the cell editor and in **เพิ่มแบบช่อง**, choose a
+  product and what it stands on (a 1.2 × 1.2, 1.2 × 1.0 or 1.1 × 1.1 m pallet, 150 mm high, or the floor itself), and the capacity is worked out and
+  explained: 5 × 5 a layer × 4 layers = 100 CAN. Straight rows, upright, all turned one way; the height, the cell's and the product's stacking limits
+  and the weight limit all count. It only fills in the form: no saved capacity changes until someone saves it.
+  Receiving uses sizes too: goods that lack the cells' unit are offered cells by size (marked คิดจากขนาดสินค้า), and a set capacity is suggested only as far
+  as the goods can fit. A receipt or transfer to a named cell is refused above its capacity or weight limit, or, where nobody set a capacity
+  in the product's unit, above what could fit wall to wall.
 - **FIFO picking**: a pick without a Location lets the system choose the cells, oldest received day first (then the earliest expiry),
   shows them in order and lights them on the 3D floor, and takes exactly that plan on confirmation. Expired goods and closed cells are
   skipped and named. Naming a Location still picks from that cell. Goods keep their received date when they move.
@@ -85,7 +92,7 @@ What the app does today:
   for its barcode is refused. **พิมพ์ป้าย** in the cell detail prints one cell, for a torn label or a cell that was just split.
 - **Changing a cell on site** (หัวหน้าคลัง and up; `public/cell-editor.js`, the same form on the phone after scanning the label and in the 3D cell detail):
   size and capacity, splitting into 2–26 parts of any size along the width or the depth, merging with a neighbour, and undoing both. A new size gets
-  a capacity in proportion to its volume, shown before saving and open to correction; it does not look at product sizes. A cell never gets a capacity
+  a capacity in proportion to its volume, or from a product's size when one is chosen, shown before saving and open to correction. A cell never gets a capacity
   below what is in it, nor grows into a neighbour or out of its rack; splitting and merging need empty cells that are not on an open count sheet.
   Scanning the old label of a cell that was split or merged leads to the cells that stand there now.
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
@@ -157,7 +164,8 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `public/labels.*`, `public/label.js` | Printing location labels: the page, and drawing one label and its sheet in millimetres |
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
 | `packages/location-core/src/site.ts`, `apps/server/src/site-edits.ts`, `public/cell-editor.js` | Resizing, splitting and merging cells on site, with their history |
-| `apps/server/src/transfer.ts` | Transfers between two cells: which Lot, and whether it fits |
+| `packages/location-core/src/capacity.ts`, `apps/server/src/capacity.ts`, `public/capacity.js`, `db/migrations/012_stack_layers.sql` | How many of a product fit in a cell, by size, stacking limit and weight; what a cell still takes |
+| `apps/server/src/transfer.ts` | Transfers between two cells: which Lot |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
@@ -222,6 +230,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
 | GET | `/api/locations/:id` | One cell: stock, history, profile, what to move first (`inFront`) |
 | PATCH | `/api/locations/:id` | Capacity / size on site, block / unblock; `preview: true` (also on split) answers what the sizes would hold |
+| POST | `/api/capacity` | `{ sku, on, uom, maxStackLayers, cells: [{ widthMm, depthMm, heightMm, maxWeightKg }] }`: what cells of these sizes hold; saves nothing |
 | POST | `/api/locations/:id/split` · `/api/locations/merge` | `{ axis, count }` or `{ axis, parts: [{ sizeMm, capacityQty }] }`; `{ a, b }`: split or merge empty cells |
 | POST | `/api/locations/:id/restore` | Put a split cell back together, or take a merged one apart |
 | GET | `/api/locations/:id/edit` | What this cell can merge with, what undoing brings back, which cells stand beside it |
@@ -249,4 +258,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

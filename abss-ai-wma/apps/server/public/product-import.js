@@ -14,6 +14,7 @@ const COLUMNS = {
   depthMm: ['ลึก', 'ความลึก', 'ยาว', 'ความยาว', 'depth', 'length'],
   heightMm: ['สูง', 'ความสูง', 'height'],
   weightKg: ['น้ำหนัก', 'หนัก', 'weight'],
+  maxStackLayers: ['ซ้อนได้ไม่เกิน', 'ซ้อนได้', 'ซ้อนได้กี่ชั้น', 'maxstacklayers', 'stacklayers'],
   lotControl: ['คุมlot', 'lotcontrol'],
   expiryControl: ['คุมวันหมดอายุ', 'expirycontrol'],
 };

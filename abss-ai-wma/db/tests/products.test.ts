@@ -31,6 +31,15 @@ test('a manager adds a product; units and spaces are normalised', async () => {
   assert.deepEqual(p.packs, [{ uom: 'CASE', factor: 72, barcode: '18850000000018' }, { uom: 'PALLET', factor: 2880, barcode: null }]);
 });
 
+test('the stacking limit is kept, imported, and checked', async () => {
+  const product = { sku: 'STACKS', name: 'x', baseUom: 'PCS', maxStackLayers: '4' };
+  assert.equal((await call('POST', '/api/products', product)).status, 200);
+  assert.equal((await find('STACKS')).max_stack_layers, 4);
+  assert.deepEqual(actions(await load([{ sku: 'STACKS' }, { sku: 'STACKS-2', name: 'y', baseUom: 'PCS', maxStackLayers: '100' }])), ['same', 'error']);
+  assert.equal((await load([{ sku: 'STACKS', maxStackLayers: '3' }], true)).status, 200);
+  assert.equal((await find('STACKS')).max_stack_layers, 3);
+});
+
 test('SKU and barcode are unique in the company only', async () => {
   const sku = await call('POST', '/api/products', { ...SOAP, barcode: '', packs: [] });
   assert.deepEqual([sku.status, sku.body.error], [409, 'มี SKU นี้อยู่แล้ว']);

@@ -1,12 +1,13 @@
 // "So many of this product, in this unit": what every request that moves stock starts with.
 
+import type { Sized } from './capacity.ts';
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { blank, number, text, unit } from './fields.ts';
 
 export interface GoodsInput { sku?: string; qty?: unknown; uom?: string; lotNo?: string; refDoc?: string }
 export interface Goods {
-  product: { id: string; sku: string; base_uom: string; weight_kg: number | null; lot_control: boolean; expiry_control: boolean };
+  product: Sized & { id: string; sku: string; base_uom: string; lot_control: boolean; expiry_control: boolean };
   uom: string;
   /** Base units in one `uom`. */
   factor: number;
@@ -23,7 +24,8 @@ export const round = (n: number) => Math.round(n * 1000) / 1000;
 
 export async function readGoods(tx: Tx, input: GoodsInput): Promise<Goods> {
   const sku = String(input.sku ?? '').trim().toUpperCase();
-  const product = (await tx.query('SELECT id, sku, base_uom, weight_kg, lot_control, expiry_control FROM products WHERE sku = $1', [sku])).rows[0];
+  const product = (await tx.query(
+    'SELECT id, sku, base_uom, width_mm, depth_mm, height_mm, weight_kg, max_stack_layers, lot_control, expiry_control FROM products WHERE sku = $1', [sku])).rows[0];
   if (!product) throw httpError(400, `ไม่พบสินค้า ${sku}`);
   const uom = blank(input.uom) ? product.base_uom : unit(input.uom, 'หน่วย');
   const factor = uom === product.base_uom ? 1

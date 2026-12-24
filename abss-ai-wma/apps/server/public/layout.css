@@ -16,6 +16,7 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .card-slot { position: relative; }
 .card-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; line-height: 1; background: none; border: 0; color: var(--muted); font-size: 17px; }
 .card-remove:hover { color: var(--danger); }
+.fit-line { display: flex; align-items: center; gap: 12px; margin-top: 10px; } .fit-line button { flex: none; } .fit-line p { margin: 0; }
 .hint { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: #e8eefb; font-size: 13px; }
 #add-template { width: 100%; border-style: dashed; border-color: var(--accent); color: var(--accent); }
 

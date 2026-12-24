@@ -8,7 +8,8 @@
 // A rack is a grid of cells, rows × bays × levels, named "row.bay.level". Its cellFilter says which of them it has:
 // that is how single cells are deleted, brought back, or taken out and placed elsewhere under their old code.
 
-import { $, api, esc, fmt } from './common.js';
+import { calculate, goodsFields } from './capacity.js';
+import { $, api, esc, factorOf, fmt } from './common.js';
 import { gate, openPage } from './shell.js';
 import { openForm, pageUrl } from './warehouses.js';
 
@@ -641,10 +642,45 @@ $('#add-template').addEventListener('click', () => {
   templateForm.reset();
   templateForm.querySelector('.msg').textContent = '';
   $('#uoms').innerHTML = state.uoms.map((u) => `<option value="${esc(u)}">`).join('');
+  delete templateForm.maxStackLayers.dataset.worked;
+  drawGoods([]);
+  api('/api/products').then((products) => drawGoods(products, { sku: templateForm.fitSku.value, on: templateForm.fitOn.value }), () => {}); // only for the suggestions: a typed SKU works without
   syncTemplateForm();
   $('#template-dialog').showModal();
   templateForm.code.focus();
 });
+
+// ── capacity from a product's size ──
+let goods = [];
+function drawGoods(products, { sku = '', on } = {}) {
+  goods = products;
+  $('#template-goods').innerHTML = `${goodsFields(products, { sku, on })}
+    <div class="fit-line"><button type="button" class="ghost" id="fit-now">คำนวณความจุ</button><p class="small muted" id="fit-text" role="status"></p></div>`;
+}
+/** Fills in capacity, unit and layers for the smallest cell of the template: every cell must hold what it says. */
+async function fillCapacity() {
+  const f = templateForm;
+  const t = readTemplate();
+  const say = (text) => { $('#fit-text').textContent = text; };
+  const product = goods.find((p) => p.sku === f.fitSku.value.trim().toUpperCase());
+  const typed = t.capacityUom.trim().toUpperCase();
+  const uom = product && !factorOf(product, typed) ? product.base_uom : typed;
+  try {
+    const answer = await calculate({
+      sku: f.fitSku.value, on: f.fitOn.value, uom, maxStackLayers: f.maxStackLayers.dataset.worked ? null : t.maxStackLayers,
+      cells: [{ widthMm: Math.min(...t.bayWidthsMm), depthMm: t.depthMm, heightMm: Math.min(...t.levelHeightsMm), maxWeightKg: t.maxWeightKg }],
+    });
+    const [fit] = answer.cells;
+    say(fit.text);
+    if (fit.qty === 0) return;
+    f.capacityQty.value = fit.qty;
+    f.capacityUom.value = answer.uom;
+    if (t.rackType === 'floor_bulk' && !f.maxStackLayers.value) f.maxStackLayers.dataset.worked = 'yes'; // ours, so the next sum may change it
+    if (f.maxStackLayers.dataset.worked) f.maxStackLayers.value = fit.layers;
+    previewTemplate();
+  } catch (e) { say(e.message); }
+}
+$('#template-goods').addEventListener('click', (ev) => { if (ev.target.id === 'fit-now') fillCapacity(); });
 
 const wholeNumbers = (text) => text.split(/[\s,]+/).filter(Boolean).map(Number);
 /** The form as the API wants it. A floor stack always has one level. */
@@ -667,6 +703,9 @@ function readTemplate() {
 function syncTemplateForm(ev) {
   const f = templateForm;
   const floor = f.rackType.value === 'floor_bulk';
+  if (ev?.target === f.maxStackLayers) delete f.maxStackLayers.dataset.worked;
+  const sizes = [...f.rackType, f.bayWidth, f.depth, f.levelHeight, f.uneven, f.bayWidths, f.levelHeights, f.maxWeightKg, f.maxStackLayers, f.fitSku, f.fitOn];
+  if (ev && $('#fit-text').textContent && sizes.some((i) => i === ev.target)) $('#fit-text').textContent = 'ขนาดเปลี่ยนแล้ว กดคำนวณใหม่';
   if (ev?.target === f.uneven && f.uneven.checked) {
     // start the lists from the even sizes, so only the odd one out needs typing
     f.uneven.checked = false;

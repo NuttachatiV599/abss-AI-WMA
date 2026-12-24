@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, fmt, esc, api, factorOf, findProduct } from './common.js';
+import { $, fmt, esc, api, factorOf, findProduct, fullBySize } from './common.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
@@ -99,7 +99,7 @@ function buildScene(data) {
     cell.add(frame);
 
     // fill: height = share of capacity used, sitting on the cell floor
-    const ratio = loc.capacity_qty ? Math.min(loc.qty_in_capacity_uom / loc.capacity_qty, 1) : (loc.occupancy === 'empty' ? 0 : 1);
+    const ratio = loc.fill_share !== undefined ? Math.min(loc.fill_share, 1) : loc.capacity_qty ? Math.min(loc.qty_in_capacity_uom / loc.capacity_qty, 1) : (loc.occupancy === 'empty' ? 0 : 1);
     const fill = new THREE.Mesh(
       new THREE.BoxGeometry(w * 0.88, 1, d * 0.88),
       new THREE.MeshStandardMaterial({ color: COLORS[loc.occupancy] ?? COLORS.unknown, transparent: true, opacity: loc.occupancy === 'empty' ? 0.35 : 0.92 }));
@@ -236,7 +236,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   if (!id) { tip.hidden = true; return; }
   const { loc } = state.cells.get(id);
   tip.hidden = false;
-  tip.textContent = loc.capacity_qty
+  tip.textContent = loc.fill_share !== undefined ? `${loc.code} · ${fullBySize(loc)}` : loc.capacity_qty
     ? `${loc.code} · ${fmt(loc.qty_in_capacity_uom)}/${fmt(loc.capacity_qty)} ${loc.capacity_uom}`
     : loc.code;
   const r = stage.getBoundingClientRect();
@@ -266,7 +266,7 @@ async function select(id) {
     state.moveFirst = new Set(d.inFront.map((c) => c.locationId));
     applyHighlight();
   }
-  const used = d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
+  const used = d.fill_share !== undefined ? Math.min(100, d.fill_share * 100) : d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
   const el = $('#detail');
   el.hidden = false;
   $('#detail-empty').hidden = true;
@@ -274,7 +274,7 @@ async function select(id) {
     <div class="code">${d.code}<span class="chip ${d.status}">${STATUS[d.status] ?? d.status}</span>${d.is_customized ? '<span class="chip">แก้หน้างาน</span>' : ''}</div>
     ${d.capacity_qty ? `
       <div class="meter ${d.occupancy}"><i style="width:${used}%"></i></div>
-      <div class="muted">${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${d.capacity_uom}</div>` : ''}
+      <div class="muted">${d.fill_share !== undefined ? fullBySize(d) : `${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${esc(d.capacity_uom)}`}</div>` : ''}
     ${inFrontNote(d)}
     <dl class="facts">
       <dt>แบบช่อง</dt><dd>${d.profile_name}</dd>
@@ -319,6 +319,7 @@ async function select(id) {
 
 /** The form that changes the cell itself, in place of its details. */
 const editCell = (cell) => openCellEditor($('#detail'), cell, {
+  products: state.products,
   run: async (task) => {
     const el = $('#detail'), msg = el.querySelector('.editor-msg');
     msg.textContent = '';
@@ -423,7 +424,7 @@ const PLANNERS = {
     path: 'putaway', cell: 'toCode', ask: 'แนะนำช่องวาง', confirm: 'ยืนยันวางตามนี้', hits: (n) => `วางใน ${n} ช่อง`,
     done: (f, r) => `รับเข้าแล้ว: ${f.sku} ${f.qty} ${f.uom} ที่ ${r.lines.map((l) => l.code).join(', ')}`,
     html: (p) => `<h3>วางตามนี้</h3><table><thead><tr><th></th><th>ช่อง</th><th class="num">วาง</th><th></th></tr></thead><tbody>
-      ${p.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}<div class="muted small">${l.reason === 'same-lot' ? 'เติมของล็อตเดียวกัน' : 'ช่องว่าง'}</div></td><td class="num">${fmt(l.qty)} ${esc(p.uom)}<div class="muted small">หลังวาง ${fmt(l.after)}/${fmt(l.capacity)} ${esc(l.capacityUom)}</div></td>
+      ${p.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.code)}<div class="muted small">${l.reason === 'same-lot' ? 'เติมของล็อตเดียวกัน' : 'ช่องว่าง'}</div></td><td class="num">${fmt(l.qty)} ${esc(p.uom)}<div class="muted small">หลังวาง ${fmt(l.after)}/${fmt(l.capacity)} ${esc(l.capacityUom)}${l.bySize ? '<br>คิดจากขนาดสินค้า' : ''}</div></td>
         <td class="num"><button type="button" class="ghost skip" data-skip="${l.locationId}" aria-label="ข้าม ${esc(l.code)} หาช่องอื่น">ข้าม</button></td></tr>`).join('')}
       </tbody></table>
       ${p.expired ? '<p class="small msg err">วันหมดอายุผ่านไปแล้ว ของนี้จะไม่ถูกเลือกตอนเบิก FIFO</p>' : ''}
