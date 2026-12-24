@@ -3,6 +3,7 @@
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { readGoods, round, type GoodsInput } from './goods.ts';
+import { reachCells, type Reach } from './in-front.ts';
 
 export interface PickInput extends GoodsInput { save?: boolean; plan?: string }
 /** Quantities are in the product's base unit. */
@@ -11,6 +12,8 @@ export interface PickPlan {
   key: string;
   uom: string;
   lines: { locationId: string; code: string; lotNo: string; receivedDate: string; expiryDate: string | null; qty: number; available: number }[];
+  /** What has to be moved before each cell of `lines`, in the same order. */
+  reach: ({ locationId: string } & Reach)[];
   /** Older or equal claims to be picked that were passed over. */
   skipped: { code: string; qty: number; reason: 'expired' | 'closed' }[];
 }
@@ -83,8 +86,12 @@ export async function pickFifo(tx: Tx, warehouseId: string, input: PickInput, ac
     const passed = skipped.length > 0 ? ` ไม่รวมของหมดอายุหรือช่องปิด ${skipped.length} รายการ` : '';
     throw httpError(409, `สต็อกไม่พอ มีให้เบิก ${round(wanted - left).toLocaleString('en')} จาก ${wanted.toLocaleString('en')} ${product.base_uom}${passed}`);
   }
+  const key = taken.map((t) => `${t.row.id}:${t.qty}`).join(',');
+  const reach = await reachCells(tx, warehouseId, [...new Set(taken.map((t) => t.row.location_id))], taken.map(({ row, qty }) => ({ id: row.id, location_id: row.location_id, qty })));
+  const walk = [...reach.keys()];
+  taken.sort((a, b) => walk.indexOf(a.row.location_id) - walk.indexOf(b.row.location_id));
   const plan: PickPlan = {
-    key: taken.map((t) => `${t.row.id}:${t.qty}`).join(','), uom: product.base_uom, skipped,
+    key, uom: product.base_uom, skipped, reach: [...reach].map(([locationId, r]) => ({ locationId, ...r })),
     lines: taken.map(({ row, qty, available }) => ({
       locationId: row.location_id, code: row.code, lotNo: row.lot_no, receivedDate: row.received, expiryDate: row.expiry_date, qty, available,
     })),
