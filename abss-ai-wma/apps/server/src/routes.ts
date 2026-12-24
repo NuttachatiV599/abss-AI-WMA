@@ -1,11 +1,10 @@
 import { Hono, type Context } from 'hono';
 import {
-  generateLocations, planRegeneration, splitLocation, mergeLocations, resizeLocation, SiteEditError, assertTemplate,
-  locationCenter, toThree,
+  generateLocations, planRegeneration, assertTemplate, locationCenter, toThree,
 } from '../../../packages/location-core/src/index.ts';
 import { withLogin, atLeast, ROLES, type Connect, type Tx, type Role, type Login } from './db.ts';
 import {
-  loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, loadStoredLocation, insertLocation, updateLocation, audit,
+  loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, audit,
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
 import { requireTrace } from './goods.ts';
@@ -13,6 +12,7 @@ import { reachCells } from './in-front.ts';
 import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
 import { lockArrivals, putAway } from './putaway.ts';
+import { cellEdits, cellsNow, editCell, editChoices, mergeCells, restoreCell, splitCell } from './site-edits.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
@@ -179,7 +179,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          FROM stock_movements m JOIN products p ON p.id = m.product_id
         WHERE m.from_location_id = $1 OR m.to_location_id = $1 ORDER BY m.created_at DESC LIMIT 20`, [loc.id])).rows;
     const reach = (await reachCells(tx, loc.warehouse_id, [loc.id])).get(loc.id);
-    return { ...loc, stock, history, inFront: reach?.inFront ?? [], noWay: reach?.noWay ?? false };
+    return { ...loc, stock, history, edits: await cellEdits(tx, loc), inFront: reach?.inFront ?? [], noWay: reach?.noWay ?? false };
   }));
 
   // ───────────── the product register (everyone looks, manager edits) ─────────────
@@ -318,47 +318,15 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     publishDraft(tx, uuidParam(c, 'id'), (await body<{ revision?: number }>(c)).revision, me.email)));
   app.post('/api/warehouses/:id/zones', (c) => reply(c, 'manager', async (tx, me) => addZone(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
-  // Site edits on one cell.
-  app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => {
-      const loc = await loadStoredLocation(tx, c.req.param('id'));
-      if (!loc) throw httpError(404, 'location not found');
-      const req = await body<{ capacityQty?: number; widthMm?: number; depthMm?: number; status?: 'active' | 'blocked' }>(c);
-      const { status, ...size } = req;
-      if (status) {
-        if (!['active', 'blocked'].includes(status) || !['active', 'blocked'].includes(loc.status)) throw httpError(409, `เปลี่ยนสถานะ ${loc.code} ไม่ได้`);
-        await updateLocation(tx, loc.id, { status });
-      }
-      if (Object.keys(size).length > 0) {
-        const { changes } = siteEdit(() => resizeLocation(loc, size));
-        await updateLocation(tx, loc.id, changes);
-      }
-      await audit(tx, 'location', loc.id, 'edit', loc, req, me.email);
-      return { ok: true };
-    }));
-
-  app.post('/api/locations/:id/split', (c) => reply(c, 'manager', async (tx, me) => {
-    const loc = await loadStoredLocation(tx, c.req.param('id'));
-    if (!loc) throw httpError(404, 'location not found');
-    const { count, axis } = await body<{ count: number; axis?: 'width' | 'depth' }>(c);
-    const { parent, children } = siteEdit(() => splitLocation(loc, count, axis));
-    const wh = (await tx.query('SELECT warehouse_id FROM locations WHERE id = $1', [loc.id])).rows[0].warehouse_id;
-    await updateLocation(tx, parent.id, parent.changes);
-    const ids = [];
-    for (const c of children) ids.push(await insertLocation(tx, wh, c));
-    await audit(tx, 'location', loc.id, 'split', loc, children.map((c) => c.code), me.email);
-    return { codes: children.map((c) => c.code), ids };
-  }));
-
-  app.post('/api/locations/merge', (c) => reply(c, 'manager', async (tx, me) => {
-    const pair = await body<{ a: string; b: string }>(c);
-    const [a, b] = await Promise.all([loadStoredLocation(tx, pair.a), loadStoredLocation(tx, pair.b)]);
-    if (!a || !b) throw httpError(404, 'location not found');
-    const { keep, absorbed } = siteEdit(() => mergeLocations(a, b));
-    await updateLocation(tx, keep.id, keep.changes);
-    await updateLocation(tx, absorbed.id, absorbed.changes);
-    await audit(tx, 'location', keep.id, 'merge', [a.code, b.code], keep.changes, me.email);
-    return { keptId: keep.id };
-  }));
+  // ───────────── site edits: size, capacity, split, merge, and back again (manager) ─────────────
+  app.get('/api/locations/:id/edit', (c) => reply(c, 'manager', (tx) => editChoices(tx, uuidParam(c, 'id'))));
+  // With preview = true, these two answer what the new sizes hold and change nothing.
+  app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => editCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/locations/:id/split', (c) => reply(c, 'manager', async (tx, me) => splitCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/locations/:id/restore', (c) => reply(c, 'manager', (tx, me) => restoreCell(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/locations/merge', (c) => reply(c, 'manager', async (tx, me) => mergeCells(tx, await body(c), me.email)));
+  // Where a label leads whose cell was split or merged since it was printed.
+  app.get('/api/warehouses/:id/moved', (c) => reply(c, 'viewer', (tx) => cellsNow(tx, uuidParam(c, 'id'), c.req.query('code') ?? '')));
 
   // ───────────── the company's people (admin) ─────────────
   app.get('/api/members', (c) => reply(c, 'admin', async (tx) => (await tx.query('SELECT * FROM company_members()')).rows));
@@ -402,13 +370,4 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   }));
 
   return app;
-}
-
-function siteEdit<T>(edit: () => T): T {
-  try {
-    return edit();
-  } catch (e) {
-    if (e instanceof SiteEditError) throw httpError(409, e.message);
-    throw e;
-  }
 }

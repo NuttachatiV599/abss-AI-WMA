@@ -3,6 +3,7 @@
 
 import { $, api, esc, findProduct, fmt } from './common.js';
 import { inFrontNote, movedEarlier } from './in-front.js';
+import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
 import { openPage } from './shell.js';
 import { checkScan, forgetTicks, pickAmount, restoreTicks, saveTicks } from './walk.js';
@@ -42,13 +43,21 @@ async function work(task, { unsure = '' } = {}) {
 }
 
 // ───────────────────────── codes ─────────────────────────
-/** { product, uom }, { cell }, or { rows, products } for text that names neither exactly. */
+const LIKE_CELL = /^[a-z][a-z0-9]?-\d\d-/i;
+/**
+ * { product, uom }, { cell }, or { rows, products } for text that names neither exactly. `moved` comes with an old label:
+ * its cell was split or merged since, and these are the cells that stand there now.
+ */
 async function resolve(code) {
   const found = findProduct(state.products, code);
   if (found) return found;
   const rows = await api(url(`search?q=${encodeURIComponent(code)}`));
   const cell = rows.find((r) => r.code === code.toUpperCase());
   if (cell) return { cell: { id: cell.location_id, code: cell.code } };
+  if (LIKE_CELL.test(code)) {
+    const now = await api(url(`moved?code=${encodeURIComponent(code)}`));
+    if (now.cells.length) return { moved: now, rows, products: [] };
+  }
   const text = code.toLowerCase();
   return { rows, products: state.products.filter((p) => p.sku.toLowerCase().includes(text) || p.name.toLowerCase().includes(text)) };
 }
@@ -58,8 +67,15 @@ const onCode = (text) => work(async () => {
   say();
   $('#code').value = '';
   if (atDesk.matches) focusNext = '#code'; // ready for a hand scanner's next code; on a phone it would open the keyboard
-  await { find: onFind, receive: onReceive, pick: onPick }[state.tab](await resolve(code), code);
+  const found = await resolve(code);
+  if (found.moved && state.tab !== 'find') return say(`${movedText(found.moved, code)} สแกนป้าย ${found.moved.cells.map((c) => c.code).join(' หรือ ')}`);
+  await { find: onFind, receive: onReceive, pick: onPick }[state.tab](found, code);
 });
+
+function movedText({ why, cells }, code) {
+  const now = cells.map((c) => c.code).join(', ');
+  return { split: `${code.toUpperCase()} แบ่งเป็น ${now} แล้ว`, merged: `${code.toUpperCase()} รวมอยู่ใน ${now} แล้ว`, whole: `${code.toUpperCase()} รวมกลับเป็น ${now} แล้ว` }[why];
+}
 
 const productTap = (p) => `<button type="button" class="tap" data-product="${esc(p.sku)}"><span><b class="mono">${esc(p.sku)}</b><small>${esc(p.name)}</small></span></button>`;
 function suggest(products) {
@@ -70,9 +86,16 @@ function suggest(products) {
 // ───────────────────────── find ─────────────────────────
 const cellTap = (r) => `<button type="button" class="tap" data-cell="${r.location_id}"><span><b class="mono">${esc(r.code)}</b><small>${r.sku ? about([r.showSku && r.sku, r.lot_no && `Lot ${r.lot_no}`, r.expiry_date && `หมดอายุ ${r.expiry_date}`]) : 'ว่าง'}</small></span>${r.sku ? `<span class="num">${fmt(r.qty)} ${esc(r.base_uom)}</span>` : ''}</button>`;
 
+const cellLinks = (cells) => `<div class="taps">${cells.map((c) => `<button type="button" class="tap" data-cell="${c.id}"><b class="mono">${esc(c.code)}</b></button>`).join('')}</div>`;
+
 async function onFind(found, code) {
   if (found.product) return showProduct(found.product);
   if (found.cell) return showCell(found.cell.id);
+  if (found.moved) {
+    const { cells } = found.moved;
+    if (cells.length === 1) await showCell(cells[0].id); else $('#tab-find').innerHTML = `<h2>เลือกช่อง</h2>${cellLinks(cells)}`;
+    return say(movedText(found.moved, code), true);
+  }
   $('#tab-find').innerHTML = found.rows.length + found.products.length === 0
     ? `<h2>ไม่พบ ${esc(code)}</h2><p class="muted">สแกนบาร์โค้ดสินค้า ป้ายช่อง หรือพิมพ์ SKU ชื่อ Lot</p>`
     : `${suggest(found.products)}${found.rows.length ? `<h3>ช่อง</h3><div class="taps">${found.rows.map((r) => cellTap({ ...r, showSku: true })).join('')}</div>` : ''}`;
@@ -94,11 +117,30 @@ async function showCell(id) {
   $('#tab-find').innerHTML = `
     <div class="code">${esc(d.code)}${STATUS[d.status] === '' ? '' : `<span class="chip ${esc(d.status)}">${esc(STATUS[d.status] ?? d.status)}</span>`}</div>
     ${d.capacity_qty ? `<div class="meter ${esc(d.occupancy)}"><i style="width:${used}%"></i></div><div class="muted">${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${esc(d.capacity_uom)}</div>` : ''}
+    <div class="muted">กว้าง ${fmt(d.width_mm)} × ลึก ${fmt(d.depth_mm)} × สูง ${fmt(d.height_mm)} มม.</div>
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
     ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b><small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`])}</small></div>
       <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}</div></div>`).join('') || '<p class="muted">ว่าง</p>'}
-    <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a></div>`;
+    <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" class="need-manager" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
+    ${editsHtml(d.edits)}`;
+}
+
+/** The form that changes the cell itself, in place of its details. */
+async function editCell(id) {
+  const cell = await api(`/api/locations/${id}`);
+  await openCellEditor($('#tab-find'), cell, {
+    run: (task) => work(async () => { say(); await task(); }, { unsure: 'ค้นหาช่องนั้นดูก่อนกดซ้ำ' }),
+    close: () => work(async () => { say(); await showCell(id); }),
+    done: async ({ text, cells, labels }) => {
+      for (const kind of ['receive', 'pick']) dropPlan(jobs[kind]); // it may name a cell that is gone
+      if (cells.length === 1) await showCell(cells[0].id); else $('#tab-find').innerHTML = `<h2>ช่องตอนนี้</h2>${cellLinks(cells)}`;
+      if (labels) $('#tab-find').insertAdjacentHTML('beforeend', `<div class="actions"><a class="button" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(cells.map((c) => c.code).join(','))}">พิมพ์ป้าย ${cells.length} ช่อง</a></div>`);
+      $('.phone-body').scrollTop = 0;
+      say(text, true);
+    },
+  });
+  $('.phone-body').scrollTop = 0;
 }
 
 // ───────────────────────── receive, and pick one product ─────────────────────────
@@ -393,6 +435,7 @@ $('.phone').addEventListener('click', (e) => {
     openTab(d.tab);
     if (d.tab === 'pick' && !walk && !jobs.pick.product) work(openList);
   } else if (d.cell || d.look) { work(async () => { await showCell(d.cell ?? d.look); openTab('find'); }); }
+  else if (d.edit) { say(); work(() => editCell(d.edit)); }
   else if (d.product) { say(); if (state.tab === 'find') work(() => showProduct(product(d.product).product)); else chooseGoods(state.tab, product(d.product)); }
   else if (d.receive) { say(); jobs.receive.cell = ''; chooseGoods('receive', product(d.receive)); }
   else if (d.receiveAt) { say(); jobs.receive = { ...jobs.receive, cell: d.receiveAt, plan: null }; openTab('receive'); }

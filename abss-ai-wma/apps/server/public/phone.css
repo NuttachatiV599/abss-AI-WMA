@@ -17,7 +17,7 @@ main.phone { display: flex; flex-direction: column; width: 100%; max-width: 560p
 .phone-tabs button[aria-current] { color: var(--accent); font-weight: 600; background: #e8eefb; }
 
 /* things to tap: products, cells, orders */
-.taps { display: grid; gap: 8px; margin: 8px 0; }
+
 .phone .tap { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; white-space: normal; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
 .tap > span { min-width: 0; overflow-wrap: anywhere; } .tap .num { flex: none; font-weight: 600; white-space: nowrap; }
 .tap small, .plan-line small, .take small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }

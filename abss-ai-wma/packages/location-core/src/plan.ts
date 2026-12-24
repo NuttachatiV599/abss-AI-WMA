@@ -90,6 +90,11 @@ export function planRegeneration(existing: readonly StoredLocation[], desired: r
   return plan;
 }
 
+/** Whether a cell is just what its template makes it, so it no longer has to be kept apart as edited on site. */
+export function isAsGenerated(loc: LocationSpec, spec: LocationSpec): boolean {
+  return SITE_OWNED.every((f) => loc[f] === spec[f]);
+}
+
 /** F1-02-03-A → F1-02-03: the code the generator knows a cell by. */
 export function codeWithoutSub(loc: Pick<StoredLocation, 'code' | 'subCode'>): string {
   return loc.subCode === null ? loc.code : loc.code.slice(0, -2);
