@@ -10,6 +10,8 @@ export interface Pack { uom: string; factor: number; barcode: string | null }
 export interface Product {
   id: string; sku: string; name: string; category: string | null; baseUom: string; barcode: string | null;
   widthMm: number | null; depthMm: number | null; heightMm: number | null; weightKg: number | null;
+  /** Layers that may stand on each other; null when only the height of the cell decides. */
+  maxStackLayers: number | null;
   lotControl: boolean; expiryControl: boolean; packs: Pack[];
 }
 /** What the form sends: the whole product. Anything left out is empty. */
@@ -18,7 +20,7 @@ export type ProductInput = { [K in keyof Omit<Product, 'id' | 'packs'>]?: unknow
 /** One row of the import file, as text. An empty cell means "not said": an existing product keeps its value. */
 export interface SheetRow {
   row: number; sku?: string; name?: string; category?: string; baseUom?: string; barcode?: string;
-  widthMm?: string; depthMm?: string; heightMm?: string; weightKg?: string; lotControl?: string; expiryControl?: string;
+  widthMm?: string; depthMm?: string; heightMm?: string; weightKg?: string; maxStackLayers?: string; lotControl?: string; expiryControl?: string;
   packs?: { uom?: string; factor?: string; barcode?: string }[];
 }
 export interface RowResult { row: number; sku: string; name: string; action: 'create' | 'update' | 'same' | 'error'; error?: string }
@@ -31,7 +33,7 @@ const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id
 /** Every product with its stock across all warehouses. `used`: it has stock history, or a count or pick order names it, so it stays, and so does its base unit. */
 export async function listProducts(tx: Tx) {
   return (await tx.query(
-    `SELECT p.id, p.sku, p.name, p.category, p.base_uom, p.width_mm, p.depth_mm, p.height_mm, p.weight_kg, p.lot_control, p.expiry_control,
+    `SELECT p.id, p.sku, p.name, p.category, p.base_uom, p.width_mm, p.depth_mm, p.height_mm, p.weight_kg, p.max_stack_layers, p.lot_control, p.expiry_control,
             (SELECT u.barcode FROM product_uoms u WHERE u.product_id = p.id AND u.uom = p.base_uom) AS barcode,
             coalesce(k.uoms, '[]') AS uoms, coalesce(k.packs, '[]') AS packs, coalesce(i.qty, 0) AS on_hand,
             ${USED} AS used
@@ -137,7 +139,8 @@ function complete(input: ProductInput, id: string): Product {
     id, sku: text(input.sku, 'SKU', 40)!.toUpperCase(), name: text(input.name, 'ชื่อสินค้า', 200)!, category: text(input.category, 'หมวด', 80, false),
     baseUom, barcode: barcode(input.barcode),
     widthMm: number(input.widthMm, 'กว้าง', 100_000, 0), depthMm: number(input.depthMm, 'ลึก', 100_000, 0), heightMm: number(input.heightMm, 'สูง', 100_000, 0),
-    weightKg: number(input.weightKg, 'น้ำหนัก', 100_000, 3), lotControl: flag(input.lotControl, 'คุม Lot'), expiryControl: flag(input.expiryControl, 'คุมวันหมดอายุ'), packs,
+    weightKg: number(input.weightKg, 'น้ำหนัก', 100_000, 3),
+    maxStackLayers: number(input.maxStackLayers, 'ซ้อนได้ไม่เกิน', 99, 0), lotControl: flag(input.lotControl, 'คุม Lot'), expiryControl: flag(input.expiryControl, 'คุมวันหมดอายุ'), packs,
   };
 }
 
@@ -181,7 +184,7 @@ async function load(tx: Tx, key: 'id' | 'sku', values: string[], lock: boolean):
     const own = byProduct.get(r.id) ?? [];
     return {
       id: r.id, sku: r.sku, name: r.name, category: r.category, baseUom: r.base_uom, barcode: own.find((u) => u.uom === r.base_uom)?.barcode ?? null,
-      widthMm: r.width_mm, depthMm: r.depth_mm, heightMm: r.height_mm, weightKg: r.weight_kg, lotControl: r.lot_control, expiryControl: r.expiry_control,
+      widthMm: r.width_mm, depthMm: r.depth_mm, heightMm: r.height_mm, weightKg: r.weight_kg, maxStackLayers: r.max_stack_layers, lotControl: r.lot_control, expiryControl: r.expiry_control,
       packs: own.filter((u) => u.uom !== r.base_uom).map((u) => ({ uom: u.uom, factor: u.factor_to_base, barcode: u.barcode })).sort(byFactor),
     };
   });
@@ -212,13 +215,13 @@ async function write(tx: Tx, changes: Change[], actor: string) {
   if (changes.length === 0) return;
   const products = changes.map((c) => c.after!);
   await tx.query(
-    `INSERT INTO products (id, sku, name, category, base_uom, width_mm, depth_mm, height_mm, weight_kg, lot_control, expiry_control)
-     SELECT "id", "sku", "name", "category", "baseUom", "widthMm", "depthMm", "heightMm", "weightKg", "lotControl", "expiryControl"
+    `INSERT INTO products (id, sku, name, category, base_uom, width_mm, depth_mm, height_mm, weight_kg, max_stack_layers, lot_control, expiry_control)
+     SELECT "id", "sku", "name", "category", "baseUom", "widthMm", "depthMm", "heightMm", "weightKg", "maxStackLayers", "lotControl", "expiryControl"
        FROM jsonb_to_recordset($1::jsonb) AS x("id" uuid, "sku" text, "name" text, "category" text, "baseUom" text, "widthMm" int, "depthMm" int,
-                                               "heightMm" int, "weightKg" numeric, "lotControl" boolean, "expiryControl" boolean)
+                                               "heightMm" int, "weightKg" numeric, "maxStackLayers" int, "lotControl" boolean, "expiryControl" boolean)
      ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, name = EXCLUDED.name, category = EXCLUDED.category, base_uom = EXCLUDED.base_uom,
        width_mm = EXCLUDED.width_mm, depth_mm = EXCLUDED.depth_mm, height_mm = EXCLUDED.height_mm, weight_kg = EXCLUDED.weight_kg,
-       lot_control = EXCLUDED.lot_control, expiry_control = EXCLUDED.expiry_control`, [JSON.stringify(products)]);
+       max_stack_layers = EXCLUDED.max_stack_layers, lot_control = EXCLUDED.lot_control, expiry_control = EXCLUDED.expiry_control`, [JSON.stringify(products)]);
   // the base unit needs a row of its own only to carry a barcode
   const uoms = JSON.stringify(products.flatMap((p) =>
     [...(p.barcode ? [{ uom: p.baseUom, factor: 1, barcode: p.barcode }] : []), ...p.packs].map((u) => ({ product: p.id, ...u }))));

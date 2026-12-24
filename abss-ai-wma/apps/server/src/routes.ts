@@ -7,7 +7,8 @@ import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, audit,
 } from './rows.ts';
 import { loadEditor, saveDraft, discardDraft, publishDraft, publishedErrors, addZone } from './layouts.ts';
-import { requireTrace } from './goods.ts';
+import { assertFits, calculateCapacity, fillUnknown } from './capacity.ts';
+import { readGoods, requireTrace } from './goods.ts';
 import { reachCells } from './in-front.ts';
 import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
@@ -145,6 +146,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       }));
       l.rotation_deg = rack.rotationDeg;
     }
+    await fillUnknown(tx, locations);
     return { warehouse: wh, zones, racks, areas, locations: locations.filter((l) => l.center) };
   }));
 
@@ -169,6 +171,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          FROM locations l JOIN v_location_occupancy o ON o.location_id = l.id
          JOIN location_profiles p ON p.id = l.profile_id WHERE l.id = $1`, [c.req.param('id')])).rows[0];
     if (!loc) throw httpError(404, 'location not found');
+    await fillUnknown(tx, [loc]);
     const stock = (await tx.query(
       `SELECT i.id, p.sku, p.name, p.base_uom, i.lot_no, i.expiry_date, i.stock_status, i.qty, i.qty_reserved, i.received_at
          FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = $1 ORDER BY i.received_at, i.expiry_date NULLS LAST`,
@@ -213,6 +216,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     };
     const from = await locId(b.fromCode);
     const to = await locId(b.toCode);
+    if (b.type === 'receive' && to) await assertFits(tx, await readGoods(tx, b), to);
     const id = (await tx.query(
       `SELECT post_stock_movement($1, $2, $3, $4, $5, $6, $7, $8, '', $9, NULL, 'good', 'good', $10, $11) AS id`,
       [b.warehouseId, b.type, product.id, b.qty, b.uom, from, to, b.lotNo ?? '', b.expiryDate || null, b.refDoc ?? null, me.email])).rows[0].id;
@@ -319,6 +323,8 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.post('/api/warehouses/:id/zones', (c) => reply(c, 'manager', async (tx, me) => addZone(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── site edits: size, capacity, split, merge, and back again (manager) ─────────────
+  // What cells of these sizes hold of a product. Only arithmetic: saving a capacity is up to the person.
+  app.post('/api/capacity', (c) => reply(c, 'manager', async (tx) => calculateCapacity(tx, await body(c))));
   app.get('/api/locations/:id/edit', (c) => reply(c, 'manager', (tx) => editChoices(tx, uuidParam(c, 'id'))));
   // With preview = true, these two answer what the new sizes hold and change nothing.
   app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => editCell(tx, uuidParam(c, 'id'), await body(c), me.email)));

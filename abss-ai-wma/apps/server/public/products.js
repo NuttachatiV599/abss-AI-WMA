@@ -25,7 +25,7 @@ function render() {
       <td class="sku">${esc(p.sku)}</td>
       <td class="name">${esc(p.name)}<div class="small">${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}${p.lot_control ? '<span class="chip">คุม Lot</span>' : ''}${p.expiry_control ? '<span class="chip">คุมวันหมดอายุ</span>' : ''}</div></td>
       <td>${esc(p.base_uom)}${packText(p)}</td>
-      <td class="size">${size(p)}</td>
+      <td class="size">${size(p)}${p.max_stack_layers ? `<div class="muted small">ซ้อนได้ ${fmt(p.max_stack_layers)} ชั้น</div>` : ''}</td>
       <td class="num">${p.weight_kg ? Number(p.weight_kg).toLocaleString('th-TH', { maximumFractionDigits: 3 }) : '–'}</td>
       <td>${esc(p.barcode ?? '–')}</td>
       <td class="num">${p.on_hand ? `${fmt(p.on_hand)} ${esc(p.base_uom)}` : '–'}</td>
@@ -69,6 +69,8 @@ function openProduct(p = null) {
     <div class="row four">
       ${measure('widthMm', 'กว้าง (มม.)', p?.width_mm)}${measure('depthMm', 'ลึก (มม.)', p?.depth_mm)}${measure('heightMm', 'สูง (มม.)', p?.height_mm)}${measure('weightKg', 'หนัก (กก.)', p?.weight_kg, 0.001)}
     </div>
+    <div class="row three">${measure('maxStackLayers', 'ซ้อนได้ไม่เกิน (ชั้น)', p?.max_stack_layers)}</div>
+    <p class="muted small">ขนาดใช้คำนวณความจุช่อง และแนะนำช่องตอนรับเข้า · ถ้าเว้นจำนวนชั้น ระบบคิดจากความสูงช่องอย่างเดียว</p>
     <h3>หน่วยแพ็ก</h3>
     <div class="form" id="packs">${(p?.packs ?? []).map(packRow).join('')}</div>
     <button type="button" id="add-pack" class="ghost">+ เพิ่มหน่วย เช่น ลัง, พาเลท</button>
@@ -105,7 +107,7 @@ function openProduct(p = null) {
     e.preventDefault();
     const f = form.elements;
     const input = {
-      ...Object.fromEntries(['sku', 'name', 'baseUom', 'barcode', 'category', 'widthMm', 'depthMm', 'heightMm', 'weightKg'].map((k) => [k, f.namedItem(k).value])),
+      ...Object.fromEntries(['sku', 'name', 'baseUom', 'barcode', 'category', 'widthMm', 'depthMm', 'heightMm', 'weightKg', 'maxStackLayers'].map((k) => [k, f.namedItem(k).value])),
       lotControl: f.lotControl.checked, expiryControl: f.expiryControl.checked,
       packs: [...packs.children].map((row) => Object.fromEntries([...row.querySelectorAll('[data-k]')].map((i) => [i.dataset.k, i.value]))),
     };

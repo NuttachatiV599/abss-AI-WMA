@@ -1,5 +1,6 @@
 // Receiving: goods are at the door, the system says which cells to put them in.
 
+import { SPACE_COLUMNS, SPACE_JOINS, factorSql, hasSize, spaceLeft, suggested, weightLeft } from './capacity.ts';
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { blank, date } from './fields.ts';
@@ -11,13 +12,13 @@ export interface PutawayPlan {
   key: string;
   /** The unit of `lines[].qty`: the one received in when it stays whole, else the base unit. */
   uom: string;
-  /** `after`, `capacity`: how full the cell will be, in its own capacity unit. */
-  lines: { locationId: string; code: string; qty: number; reason: 'same-lot' | 'empty'; after: number; capacity: number; capacityUom: string }[];
+  /** `after`, `capacity`: how full the cell will be, in its own capacity unit. `bySize`: worked out from the product's size, in its base unit. */
+  lines: { locationId: string; code: string; qty: number; reason: 'same-lot' | 'empty'; after: number; capacity: number; capacityUom: string; bySize: boolean }[];
   /** The expiry date has already passed: FIFO will never pick these goods. */
   expired: boolean;
 }
 /** A cell that may take the goods. `room` is in the plan's unit, which is the base unit unless the quantity is whole. */
-interface Candidate { id: string; code: string; room: number; topUp: boolean; home: boolean; used: number; capacity: number; capacityUom: string; perCapacityUnit: number }
+interface Candidate { id: string; code: string; room: number; topUp: boolean; home: boolean; bySize: boolean; used: number; capacity: number; capacityUom: string; perCapacityUnit: number }
 
 const MAX_AVOID = 500;
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -54,7 +55,7 @@ export async function putAway(tx: Tx, warehouseId: string, input: PutawayInput, 
     key: chosen.map((c) => `${c.cell.id}:${c.qty}`).join(','), uom, expired,
     lines: chosen.map(({ cell, qty }) => ({
       locationId: cell.id, code: cell.code, qty, reason: cell.topUp ? 'same-lot' : 'empty',
-      after: round(cell.used + (qty * factor) / cell.perCapacityUnit), capacity: cell.capacity, capacityUom: cell.capacityUom,
+      after: round(cell.used + (qty * factor) / cell.perCapacityUnit), capacity: cell.capacity, capacityUom: cell.capacityUom, bySize: cell.bySize,
     })),
   };
   if (!input.save) return plan;
@@ -70,53 +71,52 @@ export async function putAway(tx: Tx, warehouseId: string, input: PutawayInput, 
 }
 
 /**
- * Cells with measurable room: empty, or already holding these very goods. One balance (cell + SKU + Lot) keeps one
+ * Cells with measurable room, by the capacity set for them or by the size of the goods: empty, or already holding these very goods. One balance (cell + SKU + Lot) keeps one
  * received and one expiry date, so joining it is only right for the same Lot and expiry, and without a Lot only on the
  * day it arrived. Another Lot is never put on top: it would bury the goods FIFO wants first.
  */
 async function findCells(tx: Tx, warehouseId: string, goods: Goods, expiryDate: string | null, avoid: string[], factor: number, whole: boolean): Promise<Candidate[]> {
   const { rows } = await tx.query(
-    `SELECT l.id, l.code, l.capacity_qty, l.capacity_uom, l.max_weight_kg, conv.factor, o.qty_in_capacity_uom AS used, coalesce(held.weight, 0) AS weight,
+    `SELECT ${SPACE_COLUMNS}, conv.factor, o.qty_in_capacity_uom AS used,
             o.occupancy = 'empty' AS empty,
             EXISTS (SELECT 1 FROM inventory h JOIN locations hl ON hl.id = h.location_id
                      WHERE h.warehouse_id = $1 AND h.product_id = $2 AND hl.zone_code = l.zone_code) AS home
-       FROM locations l
+       FROM locations l ${SPACE_JOINS}
        JOIN warehouses w ON w.id = l.warehouse_id
        JOIN zones z ON z.warehouse_id = l.warehouse_id AND z.code = l.zone_code
        JOIN v_location_occupancy o ON o.location_id = l.id
-       JOIN LATERAL (SELECT CASE WHEN l.capacity_uom = $3 THEN 1::numeric
-                                 ELSE (SELECT u.factor_to_base FROM product_uoms u WHERE u.product_id = $2 AND u.uom = l.capacity_uom) END AS factor) conv ON conv.factor IS NOT NULL
-       LEFT JOIN LATERAL (SELECT sum(i.qty * p.weight_kg) AS weight FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = l.id) held ON true
+       JOIN LATERAL (SELECT ${factorSql('$2', '$3')} AS factor) conv ON conv.factor IS NOT NULL OR $7
       WHERE l.warehouse_id = $1 AND l.status = 'active' AND l.capacity_qty IS NOT NULL AND l.id <> ALL($6::uuid[])
         AND l.location_type NOT IN ('staging', 'dock') AND z.zone_type NOT IN ('staging', 'dock', 'qc_hold', 'returns')
         AND NOT EXISTS (SELECT 1 FROM opening_count_lines n JOIN opening_counts c ON c.id = n.count_id AND c.status = 'open' WHERE n.location_id = l.id)
-        AND (o.occupancy = 'empty' OR o.occupancy = 'partial' AND EXISTS (
+        AND (o.occupancy = 'empty' OR (o.occupancy = 'partial' OR conv.factor IS NULL AND o.occupancy = 'unknown' AND o.sku_count = 1) AND EXISTS (
               SELECT 1 FROM inventory i
                WHERE i.location_id = l.id AND i.product_id = $2 AND i.lot_no = $4 AND i.expiry_date IS NOT DISTINCT FROM $5::date
                  AND i.stock_status = 'good' AND i.serial_no = '' AND i.handling_unit_id IS NULL
                  AND ($4 <> '' OR (i.received_at AT TIME ZONE w.timezone)::date = (now() AT TIME ZONE w.timezone)::date)))
       ORDER BY l.pick_sequence NULLS LAST, l.code`,
-    [warehouseId, goods.product.id, goods.product.base_uom, goods.lotNo ?? '', expiryDate, avoid]);
-  return rows.map((r): Candidate => {
-    const bySpace = (r.capacity_qty - r.used) * r.factor;
-    const byWeight = r.max_weight_kg && goods.product.weight_kg ? (r.max_weight_kg - r.weight) / goods.product.weight_kg : Infinity;
-    const base = round(Math.min(bySpace, byWeight));
-    return {
-      id: r.id, code: r.code, room: whole ? Math.floor(base / factor + 1e-9) : base, topUp: !r.empty, home: r.home,
-      used: r.used, capacity: r.capacity_qty, capacityUom: r.capacity_uom, perCapacityUnit: r.factor,
-    };
+    [warehouseId, goods.product.id, goods.product.base_uom, goods.lotNo ?? '', expiryDate, avoid, hasSize(goods.product)]);
+  return rows.flatMap((r): Candidate[] => {
+    const holds = suggested(r, goods.product, r.factor);
+    if (!holds) return [];
+    const base = Math.min(spaceLeft(r, goods.product.id, holds.limit), weightLeft(r, goods.product));
+    const cell = { id: r.id, code: r.code, room: whole ? Math.floor(base / factor + 1e-9) : base, topUp: !r.empty, home: r.home, bySize: holds.bySize };
+    if (!holds.bySize) return [{ ...cell, used: r.used, capacity: r.capacity_qty, capacityUom: r.capacity_uom, perCapacityUnit: r.factor }];
+    // the goods are alone in a cell that is offered by size, or fill it before its set capacity does: count them themselves
+    return [{ ...cell, used: round(holds.limit - spaceLeft(r, goods.product.id, holds.limit)), capacity: holds.limit, capacityUom: goods.product.base_uom, perCapacityUnit: 1 }];
   }).filter((c) => c.room > 0);
 }
 
 /**
- * Fills up cells of the same Lot first, then empty cells in the zones that already store this product, then the rest.
+ * Fills up cells of the same Lot first, then empty cells in the zones that already store this product, then the rest:
+ * those with a capacity set for such goods before those where only the size says that they fit.
  * Within each, the smallest cell that takes all that is left; if none does, the biggest, so goods end up in few places.
  */
-export function choose<C extends { room: number; topUp: boolean; home: boolean }>(cells: C[], qty: number): { cell: C; qty: number }[] {
-  const rank = (c: C) => (c.topUp ? 0 : c.home ? 1 : 2);
+export function choose<C extends { room: number; topUp: boolean; home: boolean; bySize?: boolean }>(cells: C[], qty: number): { cell: C; qty: number }[] {
+  const rank = (c: C) => (c.topUp ? 0 : c.home ? 1 : c.bySize ? 3 : 2);
   const chosen: { cell: C; qty: number }[] = [];
   let left = qty;
-  for (const r of [0, 1, 2]) {
+  for (const r of [0, 1, 2, 3]) {
     const pool = cells.filter((c) => rank(c) === r).sort((a, b) => b.room - a.room); // stable: equal cells keep the walking order
     while (left > 0 && pool.length > 0) {
       const enough = pool.filter((c) => c.room >= left);
@@ -141,8 +141,8 @@ async function whyNot(tx: Tx, warehouseId: string, goods: Goods, placed: string,
        FROM locations l WHERE l.warehouse_id = $1 AND l.status = 'active' AND l.capacity_qty IS NOT NULL AND l.capacity_uom IS NOT NULL
       GROUP BY l.capacity_uom ORDER BY 1`, [warehouseId, product.id, product.base_uom])).rows;
   if (units.length === 0) return 'คลังนี้ยังไม่มีช่องที่กำหนดความจุ ใส่ Location เองได้';
-  if (!units.some((u) => u.known)) {
-    return `ช่องในคลังนับความจุเป็น ${units.map((u) => u.uom).join(', ')} แต่ ${product.sku} ไม่มีหน่วยนี้ เพิ่มหน่วยแพ็กในหน้าสินค้า หรือใส่ Location เอง`;
+  if (!units.some((u) => u.known) && !hasSize(product)) {
+    return `ช่องในคลังนับความจุเป็น ${units.map((u) => u.uom).join(', ')} แต่ ${product.sku} ไม่มีหน่วยนี้ เพิ่มหน่วยแพ็กหรือขนาดสินค้าในหน้าสินค้า หรือใส่ Location เอง`;
   }
   const loose = looseFits ? ` แต่ถ้าแยก ${goods.uom} จะวางได้ครบ ใส่จำนวนเป็น ${product.base_uom}` : '';
   return `ช่องว่างไม่พอ ${placed}${avoided ? ` (ไม่นับ ${avoided} ช่องที่ข้าม)` : ''}${loose}`;
