@@ -90,6 +90,7 @@ main.page { overflow: auto; padding: 24px; }
 
 .code { font: 600 22px/1.2 ui-monospace, "SFMono-Regular", Menlo, monospace; letter-spacing: .02em; }
 .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef1f6; color: var(--muted); margin-left: 6px; vertical-align: 3px; }
+.chip.held { background: #fdf1dc; color: var(--warn); }
 .chip.blocked, .chip.damaged { background: #fbe9e7; color: var(--danger); }
 .meter { height: 10px; background: #eef1f6; border-radius: 999px; overflow: hidden; margin: 6px 0 2px; }
 .meter > i { display: block; height: 100%; background: var(--partial); }
@@ -124,7 +125,7 @@ body:not(.can-operate) .need-operator, body:not(.can-manage) .need-manager, body
 .gate h2 { margin: 0 0 8px; }
 #members td select { padding: 3px 6px; width: 130px; }
 #members button, #company-list button { padding: 3px 8px; background: #fff; color: var(--danger); border-color: var(--line); }
-.small { font-size: 12px; }
+.small { font-size: 12px; } .plain { margin: 0; }
 
 /* which warehouse, and the form that adds one */
 .warehouse { display: flex; align-items: center; gap: 8px; }

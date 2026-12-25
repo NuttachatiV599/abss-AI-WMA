@@ -1,0 +1,33 @@
+/* Purchase orders and QC. Tables and the order form come from orders.css, .mono and the camera from phone.css. */
+.block { margin-top: 28px; } .block > h2, .page-head h2 { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+#list > .block:first-child { margin-top: 0; }
+.page-head h2 { margin: 0; } .page-head h2.big { font-size: 20px; } .page-head p { margin: 4px 0 0; }
+.page-head { flex-wrap: wrap; }
+.good { color: var(--found); } .damaged:not(.chip, .arrival) { color: var(--danger); }
+a.mono { color: var(--accent); }
+.progress { min-width: 120px; }
+.line.no-lot { grid-template-columns: minmax(0, 1fr) 92px 104px 32px; }
+.form label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); } .check input { width: 18px; height: 18px; flex: none; }
+.delivery { padding: 14px 18px; margin-bottom: 10px; } .delivery tr:last-child td { border-bottom: 0; }
+
+#receive { max-width: 980px; }
+.arriving { padding: 14px 18px; margin-bottom: 12px; } .arriving .top { display: flex; justify-content: space-between; gap: 12px; }
+.arrival { display: grid; grid-template-columns: 110px 100px 110px minmax(100px, 1fr) 150px 130px 28px; gap: 8px; align-items: end; margin-top: 10px; }
+.arrival label { display: grid; gap: 3px; color: var(--muted); font-size: 12.5px; }
+.arrival input { min-width: 0; }
+.arrival [data-k="qty"] { text-align: right; font-variant-numeric: tabular-nums; }
+.arrival.damaged select[data-k="condition"] { border-color: var(--danger); color: var(--danger); } .arrival.qc_pending select[data-k="condition"] { border-color: var(--warn); color: var(--warn); }
+.arrival .remove { padding: 4px 0; background: none; border: 0; color: var(--muted); font-size: 18px; } .arrival .remove:hover { color: var(--danger); }
+.put td { vertical-align: top; } .put .skip { padding: 2px 10px; font-size: 13px; } #arrival-plan .plain { margin-top: 10px; }
+.finish { display: flex; justify-content: flex-end; align-items: end; gap: 12px; margin: 16px 0 24px; } .finish label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+
+@media (max-width: 700px) {
+  .arrival { grid-template-columns: repeat(6, minmax(0, 1fr)); padding-top: 10px; border-top: 1px solid var(--line); }
+  .arrival label { grid-column: span 2; } .arrival label:nth-of-type(4), .arrival label:nth-of-type(5) { grid-column: span 3; } .arrival label:nth-of-type(6) { grid-column: span 5; }
+  .orders td.num { text-align: left; }
+  .arrival input, .arrival select, .finish input, #receive button { min-height: 44px; font-size: 16px; } .arrival label { min-width: 0; }
+  .finish { flex-direction: column; align-items: stretch; }
+  .line.no-lot { grid-template-columns: 1fr 1fr 32px; } .line.no-lot .about { grid-column: 1 / 3; } .line.no-lot .remove { grid-area: 1 / 3; }
+  .lines tr { grid-template-columns: 1fr 1fr 1fr; } .lines td:first-child, .lines td:last-child { grid-column: 1 / -1; } .lines td.num { text-align: left; }
+  .lines td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+}

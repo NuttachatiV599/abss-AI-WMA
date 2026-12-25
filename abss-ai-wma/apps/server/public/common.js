@@ -6,6 +6,10 @@ export const fmt = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDig
 export const fullBySize = (cell) => `เต็มประมาณ ${fmt(Math.round(cell.fill_share * 100))}% คิดจากขนาดสินค้า`;
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Stock that is there but may not be picked. */
+export const HELD_TH = { qc_pending: 'รอตรวจ', damaged: 'ชำรุด', on_hold: 'พักไว้' };
+export const conditionChip = (condition) => (HELD_TH[condition] ? `<span class="chip held ${esc(condition)}">${HELD_TH[condition]}</span>` : '');
+
 export const ROLES = ['viewer', 'operator', 'manager', 'admin'];
 export const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
 

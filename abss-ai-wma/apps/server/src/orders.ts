@@ -3,8 +3,8 @@
 
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
-import { blank, number, text, unit } from './fields.ts';
-import { round } from './goods.ts';
+import { text } from './fields.ts';
+import { readLines, round, type Line } from './goods.ts';
 import { reachCells, type Reach } from './in-front.ts';
 import { freeStock, lockStock, takeFifo, type Balance, type PickPlan } from './pick.ts';
 import { audit } from './rows.ts';
@@ -27,9 +27,6 @@ export interface OrderPlan {
   skipped: (PickPlan['skipped'][number] & { sku: string; uom: string })[];
 }
 
-const MAX_LINES = 200;
-const MAX_QTY = 10_000_000;
-const MAX_BASE_QTY = 1_000_000_000;
 const CLOSED_SHOWN = 100;
 
 // ───────────────────────────── reading ─────────────────────────────
@@ -189,41 +186,6 @@ const writeLines = (tx: Tx, id: string, lines: Line[]) => tx.query(
      FROM jsonb_to_recordset($2::jsonb) AS x(no int, "productId" uuid, "lotNo" text, qty numeric, uom text)`,
   [id, JSON.stringify(lines.map((l, i) => ({ no: i + 1, ...l })))]);
 
-interface Line { productId: string; sku: string; lotNo: string; qty: number; uom: string }
-
-/** The checked order, or an error that names the line. The same product, unit and Lot twice is one line with both quantities. */
 async function readOrder(tx: Tx, input: OrderInput): Promise<{ refDoc: string | null; note: string | null; lines: Line[] }> {
-  const given = input.lines;
-  if (!Array.isArray(given) || given.length === 0) throw httpError(400, 'ใส่สินค้าอย่างน้อย 1 รายการ');
-  if (given.length > MAX_LINES) throw httpError(400, `ใบเบิกหนึ่งใบมีได้ไม่เกิน ${MAX_LINES} รายการ`);
-  const skuOf = (l: { sku?: unknown }) => String(l?.sku ?? '').trim().toUpperCase();
-  const products = new Map((await tx.query(
-    `SELECT p.id, p.sku, p.base_uom, (SELECT coalesce(json_object_agg(u.uom, u.factor_to_base), '{}') FROM product_uoms u WHERE u.product_id = p.id) AS factors
-       FROM products p WHERE p.sku = ANY($1)`, [given.map(skuOf)])).rows.map((p) => [p.sku as string, p]));
-
-  const lines = new Map<string, Line>();
-  given.forEach((l, i) => {
-    const sku = skuOf(l);
-    const where = `รายการที่ ${i + 1}${sku ? ` (${sku.slice(0, 40)})` : ''}`;
-    try {
-      const product = products.get(sku);
-      if (!product) throw httpError(400, sku ? 'ไม่พบสินค้านี้' : 'ใส่ SKU');
-      const uom = blank(l.uom) ? product.base_uom : unit(l.uom, 'หน่วย');
-      const factor = uom === product.base_uom ? 1 : product.factors[uom];
-      if (!factor) throw httpError(400, `ไม่มีหน่วย ${uom}`);
-      const qty = number(l.qty, 'จำนวน', MAX_QTY, 3);
-      if (!qty) throw httpError(400, 'ใส่จำนวน');
-      const lotNo = text(l.lotNo, 'Lot', 40, false) ?? '';
-      const key = JSON.stringify([sku, uom, lotNo]);
-      const line = lines.get(key) ?? { productId: product.id, sku, lotNo, qty: 0, uom };
-      line.qty = round(line.qty + qty);
-      if (line.qty > MAX_QTY || line.qty * factor > MAX_BASE_QTY) throw httpError(400, 'จำนวนมากเกินไป');
-      if (round(line.qty * factor) <= 0) throw httpError(400, 'จำนวนน้อยเกินไป');
-      lines.set(key, line);
-    } catch (e: any) {
-      if (e.statusCode) e.message = `${where}: ${e.message}`;
-      throw e;
-    }
-  });
-  return { refDoc: text(input.refDoc, 'เอกสารอ้างอิง', 60, false), note: text(input.note, 'หมายเหตุ', 200, false), lines: [...lines.values()] };
+  return { lines: await readLines(tx, input.lines, 'ใบเบิก'), refDoc: text(input.refDoc, 'เอกสารอ้างอิง', 60, false), note: text(input.note, 'หมายเหตุ', 200, false) };
 }

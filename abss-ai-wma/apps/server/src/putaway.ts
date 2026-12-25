@@ -7,6 +7,8 @@ import { blank, date } from './fields.ts';
 import { readGoods, requireTrace, round, type Goods, type GoodsInput } from './goods.ts';
 
 export interface PutawayInput extends GoodsInput { expiryDate?: string; avoid?: unknown; save?: boolean; plan?: string }
+/** What the goods are when they come in. Only good stock is ever picked. */
+export type Condition = 'good' | 'qc_pending' | 'damaged';
 export interface PutawayPlan {
   /** Names this exact plan: saving puts the goods where the person saw, or nowhere. */
   key: string;
@@ -32,20 +34,31 @@ export async function lockArrivals(tx: Tx, warehouseId: string): Promise<void> {
 }
 
 export async function putAway(tx: Tx, warehouseId: string, input: PutawayInput, actor: string): Promise<PutawayPlan> {
+  if (input.save) await lockArrivals(tx, warehouseId);
+  const { plan, store } = await planPutaway(tx, warehouseId, input);
+  if (!input.save) return plan;
+
+  if (input.plan !== plan.key) throw httpError(409, 'ช่องว่างเปลี่ยนไปหลังจากดูแผน ตรวจช่องใหม่แล้วยืนยันอีกครั้ง', plan);
+  await store(actor);
+  return plan;
+}
+
+/** The cells for one kind of goods, and `store`, which posts them there and gives the ledger rows. The caller holds lockArrivals() when it will store. */
+export async function planPutaway(tx: Tx, warehouseId: string, input: PutawayInput, condition: Condition = 'good'): Promise<{ plan: PutawayPlan; store: (actor: string) => Promise<string[]> }> {
   const goods = await readGoods(tx, input);
   requireTrace(goods.product, input.lotNo, input.expiryDate);
   const expiryDate = date(input.expiryDate, 'วันหมดอายุ');
   const avoid = readAvoid(input.avoid);
-  if (input.save) await lockArrivals(tx, warehouseId);
 
   // Whole pallets stay whole: a cell with room for half of one is no place for it.
   const whole = Number.isInteger(goods.qty);
   const [uom, factor, qty] = whole ? [goods.uom, goods.factor, goods.qty] : [goods.product.base_uom, 1, goods.baseQty];
-  const candidates = await findCells(tx, warehouseId, goods, expiryDate, avoid, factor, Number.isInteger(qty));
+  const find = (perUnit: number, whole: boolean) => findCells(tx, warehouseId, goods, expiryDate, avoid, perUnit, whole, condition);
+  const candidates = await find(factor, Number.isInteger(qty));
   const chosen = choose(candidates, qty);
   const placed = total(chosen);
   if (placed < qty) {
-    const looseFits = factor !== 1 && total(choose(await findCells(tx, warehouseId, goods, expiryDate, avoid, 1, true), goods.baseQty)) >= goods.baseQty;
+    const looseFits = factor !== 1 && total(choose(await find(1, true), goods.baseQty)) >= goods.baseQty;
     throw httpError(409, await whyNot(tx, warehouseId, goods, `วางได้ ${placed.toLocaleString('en')} จาก ${qty.toLocaleString('en')} ${uom}`, avoid.length, looseFits));
   }
 
@@ -58,44 +71,47 @@ export async function putAway(tx: Tx, warehouseId: string, input: PutawayInput, 
       after: round(cell.used + (qty * factor) / cell.perCapacityUnit), capacity: cell.capacity, capacityUom: cell.capacityUom, bySize: cell.bySize,
     })),
   };
-  if (!input.save) return plan;
 
-  if (input.plan !== plan.key) throw httpError(409, 'ช่องว่างเปลี่ยนไปหลังจากดูแผน ตรวจช่องใหม่แล้วยืนยันอีกครั้ง', plan);
-  // KEY SHARE: the cells cannot be retired by a layout publish or template edit until this commits.
-  await tx.query('SELECT 1 FROM locations WHERE id = ANY($1) ORDER BY id FOR KEY SHARE', [chosen.map((c) => c.cell.id)]);
-  for (const { cell, qty } of chosen) {
-    await tx.query("SELECT post_stock_movement($1, 'receive', $2, $3, $4, NULL, $5, $6, '', $7, NULL, 'good', 'good', $8, $9)",
-      [warehouseId, goods.product.id, qty, uom, cell.id, goods.lotNo ?? '', expiryDate, goods.refDoc, actor]);
-  }
-  return plan;
+  const store = async (actor: string) => {
+    // KEY SHARE: the cells cannot be retired by a layout publish or template edit until this commits.
+    await tx.query('SELECT 1 FROM locations WHERE id = ANY($1) ORDER BY id FOR KEY SHARE', [chosen.map((c) => c.cell.id)]);
+    const movements: string[] = [];
+    for (const { cell, qty } of chosen) {
+      movements.push((await tx.query("SELECT post_stock_movement($1, 'receive', $2, $3, $4, NULL, $5, $6, '', $7, NULL, 'good', $10, $8, $9) AS id",
+        [warehouseId, goods.product.id, qty, uom, cell.id, goods.lotNo ?? '', expiryDate, goods.refDoc, actor, condition])).rows[0].id);
+    }
+    return movements;
+  };
+  return { plan, store };
 }
 
 /**
  * Cells with measurable room, by the capacity set for them or by the size of the goods: empty, or already holding these very goods. One balance (cell + SKU + Lot) keeps one
  * received and one expiry date, so joining it is only right for the same Lot and expiry, and without a Lot only on the
  * day it arrived. Another Lot is never put on top: it would bury the goods FIFO wants first.
+ * Goods that are not good go to a zone for inspection first; good ones never do.
  */
-async function findCells(tx: Tx, warehouseId: string, goods: Goods, expiryDate: string | null, avoid: string[], factor: number, whole: boolean): Promise<Candidate[]> {
+async function findCells(tx: Tx, warehouseId: string, goods: Goods, expiryDate: string | null, avoid: string[], factor: number, whole: boolean, condition: Condition): Promise<Candidate[]> {
   const { rows } = await tx.query(
     `SELECT ${SPACE_COLUMNS}, conv.factor, o.qty_in_capacity_uom AS used,
             o.occupancy = 'empty' AS empty,
-            EXISTS (SELECT 1 FROM inventory h JOIN locations hl ON hl.id = h.location_id
-                     WHERE h.warehouse_id = $1 AND h.product_id = $2 AND hl.zone_code = l.zone_code) AS home
+            CASE WHEN $8 = 'good' THEN EXISTS (SELECT 1 FROM inventory h JOIN locations hl ON hl.id = h.location_id
+                     WHERE h.warehouse_id = $1 AND h.product_id = $2 AND hl.zone_code = l.zone_code) ELSE z.zone_type = 'qc_hold' END AS home
        FROM locations l ${SPACE_JOINS}
        JOIN warehouses w ON w.id = l.warehouse_id
        JOIN zones z ON z.warehouse_id = l.warehouse_id AND z.code = l.zone_code
        JOIN v_location_occupancy o ON o.location_id = l.id
        JOIN LATERAL (SELECT ${factorSql('$2', '$3')} AS factor) conv ON conv.factor IS NOT NULL OR $7
       WHERE l.warehouse_id = $1 AND l.status = 'active' AND l.capacity_qty IS NOT NULL AND l.id <> ALL($6::uuid[])
-        AND l.location_type NOT IN ('staging', 'dock') AND z.zone_type NOT IN ('staging', 'dock', 'qc_hold', 'returns')
+        AND l.location_type NOT IN ('staging', 'dock') AND z.zone_type NOT IN ('staging', 'dock', 'returns') AND ($8 <> 'good' OR z.zone_type <> 'qc_hold')
         AND NOT EXISTS (SELECT 1 FROM opening_count_lines n JOIN opening_counts c ON c.id = n.count_id AND c.status = 'open' WHERE n.location_id = l.id)
         AND (o.occupancy = 'empty' OR (o.occupancy = 'partial' OR conv.factor IS NULL AND o.occupancy = 'unknown' AND o.sku_count = 1) AND EXISTS (
               SELECT 1 FROM inventory i
                WHERE i.location_id = l.id AND i.product_id = $2 AND i.lot_no = $4 AND i.expiry_date IS NOT DISTINCT FROM $5::date
-                 AND i.stock_status = 'good' AND i.serial_no = '' AND i.handling_unit_id IS NULL
+                 AND i.stock_status = $8 AND i.serial_no = '' AND i.handling_unit_id IS NULL
                  AND ($4 <> '' OR (i.received_at AT TIME ZONE w.timezone)::date = (now() AT TIME ZONE w.timezone)::date)))
       ORDER BY l.pick_sequence NULLS LAST, l.code`,
-    [warehouseId, goods.product.id, goods.product.base_uom, goods.lotNo ?? '', expiryDate, avoid, hasSize(goods.product)]);
+    [warehouseId, goods.product.id, goods.product.base_uom, goods.lotNo ?? '', expiryDate, avoid, hasSize(goods.product), condition]);
   return rows.flatMap((r): Candidate[] => {
     const holds = suggested(r, goods.product, r.factor);
     if (!holds) return [];
