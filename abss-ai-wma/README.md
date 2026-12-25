@@ -128,6 +128,13 @@ What the app does today:
   counted, a manager confirms and the **counted** quantities are posted to the ledger as `count`, reference `OPENING-<no>`. Until then the
   cells on the sheet take no goods, and the whole sheet can be thrown away. Cells that already hold stock are refused, so a warehouse can go live zone by zone.
 
+- **When the system is down** (`/backup.html`, everyone): every page keeps a copy of the open warehouse's stock on the device, at most 30 minutes old while
+  the page is in use, together with the backup page itself. When the network, the server or the database fails, `public/sw.js` still opens that page
+  from the copy, and an unreachable page leads to it. It finds goods, downloads the stock as Excel, and prints what is needed to work on paper: the steps, the stock by
+  product in FIFO order with room to write, the empty cells, the open pick orders and a form for every movement. The Excel file has the headings
+  สต็อกตั้งต้น reads, so it can bring the stock back. The page shows who last downloaded it and says so when nobody did today. Movements on paper are
+  typed in afterwards on รับ / เบิก / โอน. Signing out removes the copies from the device. Needs https (or localhost).
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -171,6 +178,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `packages/location-core/src/capacity.ts`, `apps/server/src/capacity.ts`, `public/capacity.js`, `db/migrations/012_stack_layers.sql` | How many of a product fit in a cell, by size, stacking limit and weight; what a cell still takes |
 | `apps/server/src/transfer.ts` | Transfers between two cells: which Lot |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
+| `apps/server/src/backup.ts`, `public/backup.*`, `public/backup-sheets.js`, `public/offline-copy.js`, `public/sw.js` | Working while the system is down: the copy on the device, the day's file, the paper. A new file the backup page imports goes in `FILES` (a test checks) |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
@@ -250,6 +258,8 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET · POST | `/api/warehouses/:id/orders` | Open and recently closed pick orders with the free stock; write one: `{ refDoc, note, lines: [{ sku, qty, uom, lotNo }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/orders/:orderId` | One order and where its goods came from; replace it (`revision`); cancel it |
 | POST | `/api/warehouses/:id/orders/:orderId/pick` | `{ save, plan }`: the walk for the whole order, or take it |
+| GET | `/api/warehouses/:id/backup` | All stock, products, empty cells and open orders at this moment, and the last download |
+| POST | `/api/warehouses/:id/backup/exported` | `{ takenAt }`: note who downloaded the day's file |
 | GET · DELETE | `/api/warehouses/:id/opening` | The open count sheet and the confirmed ones; throw the open one away |
 | POST | `/api/warehouses/:id/opening/import` | `{ rows, save }`: what each row would do, or put them all on the count sheet |
 | PUT · POST · DELETE | `/api/warehouses/:id/opening/counts` · `/lines` · `/lines/:lineId` | Save counts; add goods that were found; take a line off |

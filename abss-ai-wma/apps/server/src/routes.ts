@@ -21,6 +21,7 @@ import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.t
 import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
+import { getBackup, recordExport } from './backup.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -256,6 +257,11 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.delete('/api/warehouses/:id/opening/lines/:lineId', (c) => reply(c, 'manager', (tx, me) => removeLine(tx, uuidParam(c, 'id'), uuidParam(c, 'lineId'), me.email)));
   app.post('/api/warehouses/:id/opening/confirm', (c) => reply(c, 'manager', async (tx, me) => confirmOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
   app.delete('/api/warehouses/:id/opening', (c) => reply(c, 'manager', (tx, me) => cancelOpening(tx, uuidParam(c, 'id'), me.email)));
+
+  // ───────────── when the system is down: the warehouse as one document, and who last took it out ─────────────
+  app.get('/api/warehouses/:id/backup', (c) => reply(c, 'viewer', (tx, me) =>
+    getBackup(tx, uuidParam(c, 'id'), { withOrders: atLeast(me.company!.role, 'operator') })));
+  app.post('/api/warehouses/:id/backup/exported', (c) => reply(c, 'viewer', async (tx, me) => recordExport(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   app.get('/api/templates', (c) => reply(c, 'viewer', async (tx) =>
     (await tx.query(
