@@ -1,6 +1,6 @@
-// Walking a pick order, the same on the 3D page and the phone page: ticks, amounts, and whether a scan is right.
+// Walking a pick order or one zone of a pick round (rounds.js), the same on the 3D page and the phone page: ticks, amounts, and whether a scan is right.
 
-const key = (plan) => `awm.picked.${plan.order.id}`;
+const key = (plan) => `awm.picked.${plan.order?.id ?? `${plan.round.id}.${plan.zone}`}`;
 const nameOf = (stop) => `${stop.locationId} ${stop.picks.map((p) => `${p.sku}/${p.lotNo}/${p.qty}`).join(' ')}`;
 
 // What was ticked stays ticked on this device, also when the phone reloads the page. A stop whose goods changed is a new stop.

@@ -83,7 +83,7 @@ export interface CountLine {
   id: string; code: string; sku: string; name: string; uom: string; lotNo: string; expiryDate: string | null; stockStatus: string;
   expected: number; counted: number; reason: string | null; note: string | null;
   /** Why this difference cannot be posted as it is. */
-  problem: 'moved' | 'closed' | null;
+  problem: 'moved' | 'closed' | 'reserved' | null;
   /** Open pick orders that ask for a product that is short: it may be on a trolley already. */
   orders: number[];
 }
@@ -110,7 +110,8 @@ async function loadLines(tx: Tx, countId: string): Promise<StoredLine[]> {
             cc.location_id AS "locationId", n.product_id AS "productId", n.handling_unit_id AS "unitId", n.serial_no AS "serialNo",
             CASE WHEN a.movement_id IS NOT NULL OR n.counted_qty = n.expected_qty THEN NULL
                  WHEN i.row_version IS DISTINCT FROM n.balance_version THEN 'moved'
-                 WHEN l.status <> 'active' AND (n.counted_qty > n.expected_qty OR l.status <> 'blocked') THEN 'closed' END AS problem,
+                 WHEN l.status <> 'active' AND (n.counted_qty > n.expected_qty OR l.status <> 'blocked') THEN 'closed'
+                 WHEN n.counted_qty < i.qty_reserved THEN 'reserved' END AS problem,
             CASE WHEN n.counted_qty < n.expected_qty AND c.status = 'open' THEN
               ARRAY(SELECT DISTINCT o.no FROM pick_orders o JOIN pick_order_lines ol ON ol.order_id = o.id
                      WHERE o.warehouse_id = c.warehouse_id AND o.status = 'open' AND ol.product_id = n.product_id AND ol.lot_no IN ('', n.lot_no) ORDER BY 1)
@@ -251,6 +252,9 @@ export async function closeCount(tx: Tx, warehouseId: string, id: string, input:
   if (moved.length > 0) throw httpError(409, `${some(moved)} มีของเข้าหรือออกหลังจากที่นับ นับช่องนั้นใหม่ก่อน`);
   const closed = [...new Set(different.filter((l) => l.problem === 'closed').map((l) => l.code))];
   if (closed.length > 0) throw httpError(409, `${some(closed)} ปิดอยู่ เปิดใช้ช่องก่อนจึงเพิ่มยอดได้`);
+
+  const reserved = [...new Set(different.filter((l) => l.problem === 'reserved').map((l) => l.code))];
+  if (reserved.length > 0) throw httpError(409, `${some(reserved)} มีของที่จองไว้ให้รอบหยิบมากกว่าที่นับได้ ให้คนหยิบแจ้งของไม่ครบในรอบก่อน แล้วนับช่องนั้นใหม่`);
 
   const reasons = new Map((input.reasons ?? []).map((r) => [r.id, r]));
   await postAdjustments(tx, warehouseId, different.map((l) => ({

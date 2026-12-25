@@ -61,6 +61,7 @@ export async function adjustBalance(tx: Tx, warehouseId: string, input: { balanc
   if (!b || b.row_version !== input.version) throw httpError(409, 'ยอดนี้เปลี่ยนไปหลังจากที่เปิดดู โหลดใหม่แล้วตรวจอีกครั้ง');
   const delta = round(qty - b.qty);
   if (delta === 0) throw httpError(400, 'ยอดจริงเท่ากับยอดในระบบ ไม่ต้องปรับ');
+  if (qty < b.qty_reserved) throw httpError(409, `${b.sku} ใน ${b.code} จองไว้ให้รอบหยิบ ${b.qty_reserved.toLocaleString('en')} ${b.base_uom} ให้คนหยิบแจ้งของไม่ครบในรอบก่อน แล้วค่อยปรับยอด`);
   if (delta > 0 && b.cell_status !== 'active') throw httpError(409, `ช่อง ${b.code} ปิดอยู่ เปิดใช้ช่องก่อนจึงเพิ่มยอดได้`);
   await postAdjustments(tx, warehouseId, [{
     locationId: b.location_id, productId: b.product_id, unitId: b.handling_unit_id, lotNo: b.lot_no, serialNo: b.serial_no, status: b.stock_status,

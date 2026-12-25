@@ -40,3 +40,19 @@
   .line { grid-template-columns: 1fr 1fr 1fr 32px; } .line .about { grid-column: 1 / 4; } .line .remove { grid-area: 1 / 4; }
   .line input, .line select, .add-line input, .add-line button { min-height: 44px; }
 }
+
+/* pick rounds */
+.orders .tick { width: 1%; padding-right: 0; } .orders .tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.warned { color: var(--warn); }
+.rounds { display: grid; gap: 16px; } .rounds:not(:empty) { margin-bottom: 24px; }
+.round { padding: 16px 18px; } .round-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.round .danger { background: #fff; color: var(--danger); border-color: var(--line); padding: 3px 12px; font-size: 13px; }
+.zones { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; margin: 12px 0; }
+.zone { padding: 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; overflow-wrap: anywhere; } .zone.done { background: #f1faf4; border-color: #bfe5cc; }
+.zone.done .meter > i { background: var(--found); }
+.zone .go { display: flex; gap: 8px; margin-top: 10px; } .zone .go a { padding: 5px 12px; font-size: 13px; }
+.in-round { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; }
+@media (max-width: 700px) {
+  .orders tr:has(.tick) { position: relative; padding-left: 46px; } .orders td.tick { position: absolute; left: 12px; top: 12px; }
+  .zone .go a, .round .danger { min-height: 44px; display: inline-flex; align-items: center; font-size: 14px; }
+}

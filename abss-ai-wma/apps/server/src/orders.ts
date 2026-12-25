@@ -23,9 +23,13 @@ export interface OrderPlan {
   /** One stop per cell, in walking order, each with what has to be moved before it. */
   stops: ({ locationId: string; code: string; picks: OrderPick[] } & Reach)[];
   /** What the warehouse cannot give, in base units. With anything here the order cannot be confirmed. */
-  short: { sku: string; lotNo: string; wanted: number; found: number; uom: string }[];
-  skipped: (PickPlan['skipped'][number] & { sku: string; uom: string })[];
+  short: Short[];
+  skipped: Skipped[];
 }
+export interface Short { sku: string; lotNo: string; wanted: number; found: number; uom: string }
+export type Skipped = PickPlan['skipped'][number] & { sku: string; uom: string };
+/** An order line that waits to be picked; `factor` is base units in one of its `uom`. */
+export interface OpenLine { id: string; no: number; order_id: string; lot_no: string; qty: number; uom: string; product_id: string; sku: string; name: string; base_uom: string; factor: number }
 
 const CLOSED_SHOWN = 100;
 
@@ -33,11 +37,19 @@ const CLOSED_SHOWN = 100;
 
 const ORDER = `o.id, o.no, o.status, o.ref_doc AS "refDoc", o.note, o.revision, o.created_by AS "createdBy", o.created_at AS "createdAt",
   o.closed_by AS "closedBy", o.closed_at AS "closedAt",
+  (SELECT r.no FROM pick_rounds r WHERE r.id = o.round_id) AS "roundNo", (SELECT f.no FROM pick_orders f WHERE f.id = o.rest_of) AS "restOfNo",
+  (SELECT f.no FROM pick_orders f WHERE f.rest_of = o.id) AS "restNo",
   (SELECT json_agg(json_build_object('sku', p.sku, 'name', p.name, 'qty', n.qty, 'uom', n.uom, 'lotNo', n.lot_no) ORDER BY n.line_no)
      FROM pick_order_lines n JOIN products p ON p.id = n.product_id WHERE n.order_id = o.id) AS lines`;
 
+/** `taken`: what a round has already picked for an order that still waits for the rest. */
 export const listOpenOrders = async (tx: Tx, warehouseId: string) =>
-  (await tx.query(`SELECT ${ORDER} FROM pick_orders o WHERE o.warehouse_id = $1 AND o.status = 'open' ORDER BY o.no`, [warehouseId])).rows;
+  (await tx.query(`SELECT ${ORDER},
+      (SELECT coalesce(json_agg(json_build_object('sku', t.sku, 'qty', t.qty, 'uom', t.base_uom) ORDER BY t.sku), '[]') FROM (
+         SELECT p.sku, p.base_uom, sum(m.qty_base) AS qty FROM pick_order_picks k JOIN pick_order_lines n ON n.id = k.line_id
+           JOIN stock_movements m ON m.id = k.movement_id JOIN products p ON p.id = m.product_id
+          WHERE n.order_id = o.id GROUP BY p.sku, p.base_uom) t) AS taken
+    FROM pick_orders o WHERE o.warehouse_id = $1 AND o.status = 'open' ORDER BY o.no`, [warehouseId])).rows;
 
 /** Open orders, oldest first; the latest closed ones; and how much of each SKU this warehouse could give right now. */
 export async function listOrders(tx: Tx, warehouseId: string) {
@@ -70,11 +82,16 @@ export async function getOrder(tx: Tx, warehouseId: string, id: string) {
 export async function createOrder(tx: Tx, warehouseId: string, input: OrderInput, actor: string) {
   const order = await readOrder(tx, input);
   if (!(await tx.query('SELECT 1 FROM warehouses WHERE id = $1', [warehouseId])).rows[0]) throw httpError(404, 'ไม่พบคลังนี้');
+  return insertOrder(tx, warehouseId, order, actor);
+}
+
+/** A new open order. `restOf`: the order whose missing goods it asks for. */
+export async function insertOrder(tx: Tx, warehouseId: string, order: { refDoc: string | null; note: string | null; lines: NewLine[] }, actor: string, restOf: string | null = null): Promise<{ id: string; no: number }> {
   // One at a time per warehouse, so two people creating at once get two numbers.
   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('awm.pick_orders:' || $1::text, 0))", [warehouseId]);
   const { id, no } = (await tx.query(
-    `INSERT INTO pick_orders (warehouse_id, no, ref_doc, note, created_by)
-     SELECT $1, coalesce(max(no), 0) + 1, $2, $3, $4 FROM pick_orders WHERE warehouse_id = $1 RETURNING id, no`, [warehouseId, order.refDoc, order.note, actor])).rows[0];
+    `INSERT INTO pick_orders (warehouse_id, no, ref_doc, note, created_by, rest_of)
+     SELECT $1, coalesce(max(no), 0) + 1, $2, $3, $4, $5 FROM pick_orders WHERE warehouse_id = $1 RETURNING id, no`, [warehouseId, order.refDoc, order.note, actor, restOf])).rows[0];
   await writeLines(tx, id, order.lines);
   await audit(tx, 'pick_order', id, 'create', null, { no, ...order }, actor);
   return { id, no };
@@ -96,7 +113,7 @@ export async function updateOrder(tx: Tx, warehouseId: string, id: string, input
 /** Keeps the order and its number, but it can no longer be picked. */
 export async function cancelOrder(tx: Tx, warehouseId: string, id: string, actor: string) {
   const { no } = await findOpen(tx, warehouseId, id, true);
-  await close(tx, id, 'cancelled', actor);
+  await closeOrder(tx, id, 'cancelled', actor);
   await audit(tx, 'pick_order', id, 'cancel', null, { no }, actor);
   return { id, no };
 }
@@ -104,38 +121,14 @@ export async function cancelOrder(tx: Tx, warehouseId: string, id: string, actor
 export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: { save?: boolean; plan?: string }, actor: string): Promise<OrderPlan> {
   // The order is locked first and the stock second, by everyone, so two confirmations wait for each other.
   const order = await findOpen(tx, warehouseId, id, Boolean(input.save));
-  const lines = (await tx.query(
-    `SELECT n.id, n.lot_no, n.qty, n.uom, p.id AS product_id, p.sku, p.name, p.base_uom,
-            CASE WHEN p.base_uom = n.uom THEN 1::numeric ELSE u.factor_to_base END AS factor
-       FROM pick_order_lines n JOIN products p ON p.id = n.product_id LEFT JOIN product_uoms u ON u.product_id = p.id AND u.uom = n.uom
-      WHERE n.order_id = $1 ORDER BY n.line_no`, [id])).rows;
-  const lost = lines.find((l) => l.factor === null);
-  if (lost) throw httpError(409, `${lost.sku} ไม่มีหน่วย ${lost.uom} แล้ว แก้ใบเบิกก่อน`);
-
-  const productIds = [...new Set<string>(lines.map((l) => l.product_id))];
-  if (input.save) await lockStock(tx, warehouseId, productIds);
-  const stock = groupBy(await freeStock(tx, warehouseId, productIds), (b) => b.product_id);
-
-  const short: OrderPlan['short'] = [];
-  const skipped = new Map<string, OrderPlan['skipped'][number]>();
-  const taken: { line: any; row: Balance; qty: number; available: number }[] = [];
-  // Lines that name a Lot choose first: a line that takes any Lot must not use up the one another line needs.
-  for (const line of [...lines].sort((a, b) => Number(Boolean(b.lot_no)) - Number(Boolean(a.lot_no)))) {
-    const wanted = round(line.qty * line.factor);
-    const got = takeFifo(stock.get(line.product_id) ?? [], wanted, line.lot_no || null);
-    if (got.left > 0) short.push({ sku: line.sku, lotNo: line.lot_no, wanted, found: round(wanted - got.left), uom: line.base_uom });
-    for (const s of got.skipped) skipped.set(`${line.sku} ${s.code} ${s.qty}`, { ...s, sku: line.sku, uom: line.base_uom });
-    taken.push(...got.taken.map((t) => ({ line, ...t })));
-  }
-  taken.sort((a, b) => inOrder(a.row.zone_code, b.row.zone_code)
-    || inOrder(a.row.pick_sequence ?? Infinity, b.row.pick_sequence ?? Infinity) || inOrder(a.row.code, b.row.code));
+  const { taken, short, skipped } = await allot(tx, warehouseId, [id], Boolean(input.save));
 
   const byCell = groupBy(taken, (t) => t.row.location_id);
   const reach = await reachCells(tx, warehouseId, [...byCell.keys()], taken.map(({ row, qty }) => ({ id: row.id, location_id: row.location_id, qty })));
 
   const plan: OrderPlan = {
     key: `${order.revision}|${taken.map((t) => `${t.row.id}:${t.qty}`).join(',')}`,
-    order: { id, no: order.no, refDoc: order.ref_doc, note: order.note }, short, skipped: [...skipped.values()],
+    order: { id, no: order.no, refDoc: order.ref_doc, note: order.note }, short: short.map(({ no: _, ...s }) => s), skipped,
     stops: [...reach].map(([locationId, inTheWay]) => ({
       locationId, code: byCell.get(locationId)![0].row.code, ...inTheWay,
       picks: byCell.get(locationId)!.map(({ line, row, qty, available }) => ({
@@ -155,14 +148,46 @@ export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: 
     [warehouseId, JSON.stringify(taken.map(({ line, row, qty }) => ({
       line: line.id, product: line.product_id, qty, uom: line.base_uom, cell: row.location_id, lot: row.lot_no, serial: row.serial_no, unit: row.handling_unit_id,
     }))), `PICK-${order.no}`, actor]);
-  await close(tx, id, 'picked', actor);
+  await closeOrder(tx, id, 'picked', actor);
   return plan;
+}
+
+export interface Take { line: OpenLine; row: Balance; qty: number; available: number }
+
+/** Gives the lines of these orders their goods by FIFO, in walking order. An order written earlier chooses before a later one. */
+export async function allot(tx: Tx, warehouseId: string, orderIds: string[], lock: boolean): Promise<{ lines: OpenLine[]; taken: Take[]; short: (Short & { no: number })[]; skipped: Skipped[] }> {
+  const lines: OpenLine[] = (await tx.query(
+    `SELECT n.id, o.no, n.order_id, n.lot_no, n.qty, n.uom, p.id AS product_id, p.sku, p.name, p.base_uom,
+            CASE WHEN p.base_uom = n.uom THEN 1::numeric ELSE u.factor_to_base END AS factor
+       FROM pick_order_lines n JOIN pick_orders o ON o.id = n.order_id JOIN products p ON p.id = n.product_id LEFT JOIN product_uoms u ON u.product_id = p.id AND u.uom = n.uom
+      WHERE n.order_id = ANY($1) ORDER BY o.no, n.line_no`, [orderIds])).rows;
+  const lost = lines.find((l) => l.factor === null);
+  if (lost) throw httpError(409, `${lost.sku} ไม่มีหน่วย ${lost.uom} แล้ว แก้ใบเบิก${orderIds.length > 1 ? ` PICK-${lost.no} ` : ''}ก่อน`);
+
+  const productIds = [...new Set(lines.map((l) => l.product_id))];
+  if (lock) await lockStock(tx, warehouseId, productIds);
+  const stock = groupBy(await freeStock(tx, warehouseId, productIds), (b) => b.product_id);
+
+  const taken: Take[] = [];
+  const short: (Short & { no: number })[] = [];
+  const skipped = new Map<string, Skipped>();
+  // Lines that name a Lot choose first: a line that takes any Lot must not use up the one another line needs.
+  for (const line of [...lines].sort((a, b) => Number(Boolean(b.lot_no)) - Number(Boolean(a.lot_no)))) {
+    const wanted = round(line.qty * line.factor);
+    const got = takeFifo(stock.get(line.product_id) ?? [], wanted, line.lot_no || null);
+    if (got.left > 0) short.push({ no: line.no, sku: line.sku, lotNo: line.lot_no, wanted, found: round(wanted - got.left), uom: line.base_uom });
+    for (const s of got.skipped) skipped.set(`${line.sku} ${s.code} ${s.qty}`, { ...s, sku: line.sku, uom: line.base_uom });
+    taken.push(...got.taken.map((t) => ({ line, ...t })));
+  }
+  taken.sort((a, b) => inOrder(a.row.zone_code, b.row.zone_code)
+    || inOrder(a.row.pick_sequence ?? Infinity, b.row.pick_sequence ?? Infinity) || inOrder(a.row.code, b.row.code));
+  return { lines, taken, short, skipped: [...skipped.values()] };
 }
 
 /** Every zone counts its walk from the start, so a walk finishes one zone before the next. */
 const inOrder = <T extends string | number>(a: T, b: T) => (a < b ? -1 : Number(a > b));
 
-function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+export function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
   return groups;
@@ -172,15 +197,17 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
 
 async function findOpen(tx: Tx, warehouseId: string, id: string, lock: boolean) {
   const order = (await tx.query(
-    `SELECT id, no, status, revision, ref_doc, note FROM pick_orders WHERE id = $2 AND warehouse_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [warehouseId, id])).rows[0];
+    `SELECT id, no, status, revision, ref_doc, note, round_id FROM pick_orders WHERE id = $2 AND warehouse_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [warehouseId, id])).rows[0];
   if (!order) throw httpError(404, 'ไม่พบใบเบิกนี้');
   if (order.status !== 'open') throw httpError(409, `PICK-${order.no} ${order.status === 'picked' ? 'เบิกไปแล้ว' : 'ถูกยกเลิกแล้ว'}`);
+  if (order.round_id) throw httpError(409, `PICK-${order.no} อยู่ในรอบหยิบแล้ว หยิบจากรอบ หรือยกเลิกรอบก่อน`);
   return order;
 }
-const close = (tx: Tx, id: string, status: 'picked' | 'cancelled', actor: string) =>
+export const closeOrder = (tx: Tx, id: string, status: 'picked' | 'cancelled', actor: string) =>
   tx.query('UPDATE pick_orders SET status = $2, closed_by = $3, closed_at = now() WHERE id = $1', [id, status, actor]);
 
-const writeLines = (tx: Tx, id: string, lines: Line[]) => tx.query(
+export type NewLine = Pick<Line, 'productId' | 'lotNo' | 'qty' | 'uom'>;
+const writeLines = (tx: Tx, id: string, lines: NewLine[]) => tx.query(
   `INSERT INTO pick_order_lines (order_id, line_no, product_id, lot_no, qty, uom)
    SELECT $1, x.no, x."productId", x."lotNo", x.qty, x.uom
      FROM jsonb_to_recordset($2::jsonb) AS x(no int, "productId" uuid, "lotNo" text, qty numeric, uom text)`,

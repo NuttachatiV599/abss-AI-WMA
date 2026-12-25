@@ -12,6 +12,7 @@ import { readGoods, requireTrace } from './goods.ts';
 import { reachCells } from './in-front.ts';
 import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
+import { cancelRound, createRound, getZoneWalk, listRounds, pickZone, reportMissing, takeZone } from './rounds.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { cellEdits, cellsNow, editCell, editChoices, mergeCells, restoreCell, splitCell } from './site-edits.ts';
 import { cancelPurchase, closePurchase, createPurchase, getPurchase, listPurchases, receivePurchase, updatePurchase } from './purchases.ts';
@@ -263,6 +264,18 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'operator', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // ───────────── pick rounds: several orders walked together, one zone per person ─────────────
+  app.get('/api/warehouses/:id/rounds', (c) => reply(c, 'operator', (tx) => listRounds(tx, uuidParam(c, 'id'))));
+  // Called twice: which zones and cells these orders come to, then the same plan with save = true reserves the goods.
+  app.post('/api/warehouses/:id/rounds', (c) => reply(c, 'operator', async (tx, me) => createRound(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/rounds/:roundId', (c) => reply(c, 'operator', (tx, me) => cancelRound(tx, uuidParam(c, 'id'), uuidParam(c, 'roundId'), me.email)));
+  const zonePath = '/api/warehouses/:id/rounds/:roundId/zones/:zone';
+  const zoneOf = (c: Context) => [uuidParam(c, 'id'), uuidParam(c, 'roundId'), c.req.param('zone') ?? ''] as const;
+  app.get(zonePath, (c) => reply(c, 'operator', (tx, me) => getZoneWalk(tx, ...zoneOf(c), me.email)));
+  app.post(`${zonePath}/take`, (c) => reply(c, 'operator', (tx, me) => takeZone(tx, ...zoneOf(c), me.email)));
+  app.post(`${zonePath}/pick`, (c) => reply(c, 'operator', async (tx, me) => pickZone(tx, ...zoneOf(c), await body(c), me.email)));
+  app.post(`${zonePath}/missing`, (c) => reply(c, 'operator', async (tx, me) => reportMissing(tx, ...zoneOf(c), await body(c), me.email)));
 
   // ───────────── purchase orders: written (manager) → received, one delivery at a time (operator) ─────────────
   app.get('/api/warehouses/:id/purchases', (c) => reply(c, 'operator', (tx) => listPurchases(tx, uuidParam(c, 'id'))));

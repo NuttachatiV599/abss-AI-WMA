@@ -120,7 +120,7 @@ async function openCount(id) {
   show('count');
 }
 
-const PROBLEM = { moved: 'ของเข้าหรือออกหลังจากที่นับ นับช่องนี้ใหม่', closed: 'ช่องปิดอยู่ เปิดใช้ช่องก่อน' };
+const PROBLEM = { moved: 'ของเข้าหรือออกหลังจากที่นับ นับช่องนี้ใหม่', closed: 'ช่องปิดอยู่ เปิดใช้ช่องก่อน', reserved: 'จองไว้ให้รอบหยิบมากกว่าที่นับได้ แจ้งของไม่ครบในรอบก่อน แล้วนับใหม่' };
 function resultHtml(done) {
   const { status, cells, lines } = state.count;
   const open = status === 'open';
