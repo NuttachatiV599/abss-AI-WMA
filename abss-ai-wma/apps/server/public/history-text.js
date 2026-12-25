@@ -20,7 +20,8 @@ export const EVENT_TH = {
   'location.edit': 'แก้ช่อง', 'location.split': 'แบ่งช่อง', 'location.unsplit': 'รวมช่องที่แบ่งไว้กลับ', 'location.merge': 'รวมช่อง', 'location.unmerge': 'แยกช่องที่รวมไว้กลับ',
   'rack_template.create': 'เพิ่มแบบช่อง', 'rack_template.edit': 'แก้แบบช่อง', 'rack_template.delete': 'ลบแบบช่อง',
   'warehouse.create': 'เพิ่มคลัง', 'warehouse.edit': 'แก้คลัง', 'warehouse.export_stock': 'ดาวน์โหลดสต็อกสำรอง', 'site.create': 'เพิ่มไซต์', 'site.edit': 'แก้ไซต์', 'site.delete': 'ลบไซต์',
-  'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'carrier.create': 'เพิ่มขนส่ง', 'carrier.edit': 'แก้ขนส่ง',
+  'rfid_reader.create': 'เพิ่มเครื่องอ่าน RFID', 'rfid_reader.edit': 'แก้เครื่องอ่าน RFID', 'rfid_reader.delete': 'ลบเครื่องอ่าน RFID',
+  'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'carrier.create': 'เพิ่มขนส่ง', 'rfid_tag.register': 'ลงทะเบียนแท็ก RFID', 'rfid_tag.remove': 'ลบแท็ก RFID', 'carrier.edit': 'แก้ขนส่ง',
   'membership.set': 'ให้สิทธิ์ผู้ใช้', 'membership.remove': 'ถอนผู้ใช้ออก', 'company.create': 'สร้างบริษัท',
   'api_key.create': 'สร้างคีย์ API', 'api_key.revoke': 'ยกเลิกคีย์ API', 'file_settings.edit': 'แก้รูปแบบไฟล์ที่รับ',
 };
@@ -45,6 +46,7 @@ const FIELDS = {
   bayWidthsMm: ['ความกว้างช่อง (มม.)', list], levelHeightsMm: ['ความสูงชั้น (มม.)', list], rows: ['จำนวนแถว', fmt], rowGapMm: ['ระยะระหว่างแถว', mm], positionsPerCell: ['ตำแหน่งต่อช่อง', fmt],
   zone_type: ['ประเภทโซน', (v) => ZONE_TH[v] ?? v], site_name: ['ไซต์'], address: ['ที่อยู่'], phone: ['โทร'], trackingUrl: ['ลิงก์ติดตาม'], active: ['ใช้งาน', yes],
   supplier: ['ผู้ขาย'], expectedDate: ['กำหนดส่ง'], inspect: ['ต้องตรวจ QC', yes], refDoc: ['อ้างอิง'], note: ['หมายเหตุ'], lines: ['รายการ', goods],
+  lotNo: ['Lot'], tagCount: ['จำนวนแท็ก', fmt], perTag: ['ต่อแท็ก', fmt], ports: ['เสาอากาศ', (v) => v.map((p) => `${p.port}: ${p.covers.join(' ') || '-'}`).join(', ')],
   errorKind: ['ผิดเรื่อง', (v) => ERROR_TH[v] ?? v],
   carrier: ['ขนส่ง'], plate: ['ทะเบียนรถ'], driver: ['คนขับ'], trackingNo: ['เลขติดตาม'], recipient: ['ผู้รับ'],
   productsFile: ['ไฟล์สินค้า'], purchasesFile: ['ไฟล์ใบสั่งซื้อ'], ordersFile: ['ไฟล์ใบเบิก'], plants: ['รหัสโรงงาน'], usualWarehouse: ['คลังเมื่อไฟล์ไม่ระบุ'],

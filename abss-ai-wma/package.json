@@ -21,12 +21,14 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
+    "aedes": "^2.2.1",
     "typescript": "^5.7.0",
     "wrangler": "^4.176.0"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "hono": "^4.13.27",
+    "mqtt": "^5.18.1",
     "pg": "^8.23.1",
     "three": "^0.170.0",
     "zxing-wasm": "^3.1.9"

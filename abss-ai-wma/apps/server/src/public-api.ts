@@ -16,6 +16,7 @@ import { openApi } from './openapi.ts';
 import { cancelOrder, createOrder, readOrder, updateOrder } from './orders.ts';
 import { importProducts, type SheetRow } from './products.ts';
 import { cancelPurchase, createPurchase, getPurchase, listPurchases, readPurchase, updatePurchase, type PurchaseInput } from './purchases.ts';
+import { receiveRound } from './rfid.ts';
 import { PICKED, setRecipient } from './shipping.ts';
 
 const V1 = '/api/v1';
@@ -66,6 +67,7 @@ export function addPublicApi(app: Hono, connectFor: (c: Context) => Connect, wit
   }));
 
   const W = `${V1}/warehouses/:warehouse`;
+  app.post(`${W}/rfid/rounds`, (c) => reply(c, 'rfid', async (tx, me) => receiveRound(tx, await warehouse(tx, c), await body(c), me.actor)));
   app.get(`${W}/stock`, (c) => reply(c, 'view', async (tx) => listStock(tx, await warehouse(tx, c), c.req.query())));
 
   app.get(`${W}/orders`, (c) => reply(c, 'orders', async (tx) => listOrders(tx, await warehouse(tx, c), c.req.query())));

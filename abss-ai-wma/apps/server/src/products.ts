@@ -28,7 +28,7 @@ export interface RowResult { row: number; sku: string; name: string; action: 'cr
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_PACKS = 10;
 // it moved, or an opening count, a pick order or a purchase order names it
-const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id) OR EXISTS (SELECT 1 FROM pick_order_lines o WHERE o.product_id = p.id) OR EXISTS (SELECT 1 FROM purchase_order_lines b WHERE b.product_id = p.id) OR EXISTS (SELECT 1 FROM cycle_count_lines y WHERE y.product_id = p.id))`;
+const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id) OR EXISTS (SELECT 1 FROM pick_order_lines o WHERE o.product_id = p.id) OR EXISTS (SELECT 1 FROM purchase_order_lines b WHERE b.product_id = p.id) OR EXISTS (SELECT 1 FROM cycle_count_lines y WHERE y.product_id = p.id) OR EXISTS (SELECT 1 FROM rfid_tags g WHERE g.product_id = p.id))`;
 
 /** Every product with its stock across all warehouses. `used`: it has stock history, or a count or an order names it, so it stays, and so does its base unit. */
 export async function listProducts(tx: Tx) {
@@ -66,7 +66,7 @@ export async function updateProduct(tx: Tx, id: string, input: ProductInput, act
 export async function deleteProduct(tx: Tx, id: string, actor: string) {
   const [product] = await load(tx, 'id', [id], true);
   if (!product) throw httpError(404, 'ไม่พบสินค้านี้');
-  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติสต็อก หรืออยู่ในใบนับหรือใบเบิกแล้ว ลบไม่ได้`);
+  if ((await usedIds(tx, [id])).has(id)) throw httpError(409, `${product.sku} มีประวัติสต็อก มีแท็ก RFID หรืออยู่ในใบนับหรือใบเบิกแล้ว ลบไม่ได้`);
   await tx.query('DELETE FROM products WHERE id = $1', [id]);
   await auditAll(tx, 'delete', [{ before: product, after: null }], actor);
   return { ok: true };

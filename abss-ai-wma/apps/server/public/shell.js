@@ -26,6 +26,7 @@ const NAV = [
     { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', need: 'receive pick transfer count layout', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
     { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', need: 'count count_manage', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
     { id: 'counts', href: '/counts.html', label: 'นับสต็อก', need: 'count count_manage', icon: '<path d="M20 11.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path d="M8 9h8M8 13h4"/><circle cx="17" cy="17" r="3.2"/><path d="m19.4 19.4 2.1 2.1"/>' },
+    { id: 'rfid', href: '/rfid.html', label: 'ตรวจด้วย RFID', need: 'rfid', icon: '<circle cx="12" cy="13" r="1.8"/><path d="M8.4 9.4a5 5 0 0 0 0 7.2M15.6 9.4a5 5 0 0 1 0 7.2M5.5 6.5a9 9 0 0 0 0 13M18.5 6.5a9 9 0 0 1 0 13"/>' },
     { id: 'backup', href: '/backup.html', label: 'แผนสำรอง', icon: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6z"/><path d="M12 8v4.5M12 15.8v.2"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
@@ -37,7 +38,7 @@ const NAV = [
     { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
     { id: 'connect', href: '/connect.html', label: 'เชื่อมระบบภายนอก', need: 'people', icon: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>' },
     { id: 'files', href: '/files.html', label: 'รับไฟล์อัตโนมัติ', need: 'files', icon: '<path d="M3 6.5h6l2 2.5h10v10.5H3z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/>' },
-    { id: 'api-doc', href: '/api-doc.html', label: 'API Doc', need: 'files people', icon: '<path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/>' },
+    { id: 'api-doc', href: '/api-doc.html', label: 'API Doc', need: 'files people rfid', icon: '<path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/>' },
     { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', need: 'people', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/test", "scripts", "apps/server/src", "apps/server/test", "db/tests"]
+  "include": ["packages/*/src", "packages/*/test", "scripts", "apps/server/src", "apps/server/test", "apps/rfid-bridge/src", "apps/rfid-bridge/test", "db/tests"]
 }

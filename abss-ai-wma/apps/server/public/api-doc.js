@@ -42,10 +42,15 @@ async function showGuide(warehouse) {
         ${table('ที่ได้กลับ', fields(shape(op.responses[200])))}</div></details>`).join('')}`).join('');
 }
 
+const rfidConfig = (code) => JSON.stringify({
+  broker: { url: 'mqtt://broker:1883' }, awm: { url: location.origin, warehouse: code, key: 'awm_…' },
+  everyMinutes: 60, readSeconds: 60, outbox: '/data/outbox', readers: [{ code: 'FX9600-1', topic: 'awm/FX9600-1' }],
+}, null, 2);
 for (const el of document.querySelectorAll('[data-host]')) el.textContent = location.host;
 $('#command').textContent = `powershell -ExecutionPolicy Bypass -File C:\\AWM\\awm-files.ps1 -Setup -Url ${location.origin}`;
 const page = await openPage('api-doc');
 if (page) {
+  $('#rfid-config').textContent = rfidConfig(page.warehouse?.code ?? 'BKK1');
   await Promise.all([
     showGuide(page.warehouse).catch((e) => { $('#routes').textContent = e.message; }),
     showFormats(page.warehouses).catch((e) => { $('#format-cards').textContent = e.message; }),
