@@ -15,14 +15,27 @@ export function chooseWarehouse(warehouses, me) {
   return chosen;
 }
 
+/** The other warehouses at the same place. */
+export const sameSite = (warehouses, current) => warehouses.filter((w) => w.id !== current.id && w.site_id && w.site_id === current.site_id);
+
+/** [[site name or null, its warehouses]], those without a site last. */
+export function bySite(warehouses) {
+  const groups = new Map();
+  for (const w of warehouses) groups.set(w.site_name, [...(groups.get(w.site_name) ?? []), w]);
+  return [...groups].sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b), 'th'));
+}
+
 /** Fills #warehouse in the top bar. `beforeLeave` finishes the page's own saving; if it throws, the page stays. */
 export function showSwitcher({ warehouses, current, beforeLeave }) {
   const el = $('#warehouse');
   if (!current) { el.textContent = 'ยังไม่มีคลัง'; return; }
   const name = (w) => esc(`${w.code} · ${w.name}`);
+  const options = (list) => list.map((w) => `<option value="${w.id}" ${w === current ? 'selected' : ''}>${name(w)}</option>`).join('');
+  const groups = bySite(warehouses);
+  const grouped = groups.some(([site]) => site !== null);
   el.innerHTML = `
     ${warehouses.length > 1
-      ? `<select aria-label="คลัง">${warehouses.map((w) => `<option value="${w.id}" ${w === current ? 'selected' : ''}>${name(w)}</option>`).join('')}</select>`
+      ? `<select aria-label="คลัง">${groups.map(([site, list]) => (grouped ? `<optgroup label="${esc(site ?? 'ไม่ระบุไซต์')}">${options(list)}</optgroup>` : options(list))).join('')}</select>`
       : `<span>${name(current)}</span>`}
     <span class="muted size">${fmt(current.width_mm / 1000)} × ${fmt(current.length_mm / 1000)} ม.</span>`;
   const select = el.querySelector('select');
@@ -35,8 +48,31 @@ export function showSwitcher({ warehouses, current, beforeLeave }) {
 const metres = (mm) => (mm === undefined ? '' : mm / 1000);
 const toMm = (input) => Math.round(Number(input.value) * 1000);
 
-/** Edits `warehouse`, or with null asks for a new one and opens it in the Layout Editor. */
-export function openForm(warehouse = null) {
+const NEW_SITE = 'new';
+/** The question "which site", and what to send for its answer; the two functions below take the form it stands in. */
+export const siteField = (sites, chosen) => `<label>ไซต์ <select name="site">
+    <option value="">ไม่ระบุไซต์</option>
+    ${sites.map((s) => `<option value="${s.id}" ${s.id === chosen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+    <option value="${NEW_SITE}">+ ไซต์ใหม่</option>
+  </select></label>
+  <label hidden>ชื่อไซต์ใหม่ <input name="newSite" maxlength="120" placeholder="โรงงานบางนา"></label>`;
+export function siteAnswer(form) {
+  const { value } = form.elements.site;
+  return value === NEW_SITE ? { newSiteName: form.elements.newSite.value } : { siteId: value || null };
+}
+export function watchSite(form) {
+  form.elements.site.addEventListener('change', () => {
+    const { newSite, site } = form.elements;
+    newSite.required = site.value === NEW_SITE;
+    newSite.closest('label').hidden = !newSite.required;
+    if (newSite.required) newSite.focus();
+  });
+}
+
+/** Edits `warehouse`, or with null asks for a new one (on `siteId`, unless changed) and opens it in the Layout Editor. */
+export async function openForm(warehouse = null, { siteId = warehouse?.site_id } = {}) {
+  const sites = await api('/api/sites').catch(() => null); // the form also works without: then the site stays as it is
+  if (document.querySelector('#warehouse-dialog')) return;
   const dialog = document.createElement('dialog');
   dialog.id = 'warehouse-dialog';
   const size = (name, label, value, max) =>
@@ -47,6 +83,7 @@ export function openForm(warehouse = null) {
       <label>รหัสคลัง <input name="code" required minlength="2" maxlength="10" pattern="[A-Za-z0-9][A-Za-z0-9\\-]+" title="ใช้ A-Z, 0-9 และขีดกลาง" placeholder="BKK2" value="${esc(warehouse?.code)}"></label>
       <label>ชื่อคลัง <input name="name" required maxlength="120" placeholder="คลังบางนา" value="${esc(warehouse?.name)}"></label>
     </div>
+    ${sites ? siteField(sites, siteId) : ''}
     <div class="row three">
       ${size('widthM', 'กว้าง (ม.)', warehouse?.width_mm, 500)}${size('lengthM', 'ยาว (ม.)', warehouse?.length_mm, 500)}${size('heightM', 'สูง (ม.)', warehouse?.height_mm, 60)}
     </div>
@@ -57,6 +94,7 @@ export function openForm(warehouse = null) {
   const form = dialog.querySelector('form');
   const [cancel, save] = dialog.querySelectorAll('.dialog-actions button');
   const preview = () => { dialog.querySelector('.floor-preview').innerHTML = drawFloor(toMm(form.widthM), toMm(form.lengthM)); };
+  if (sites) watchSite(form);
   form.addEventListener('input', () => { dialog.querySelector('.msg').textContent = ''; preview(); });
   cancel.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove());
@@ -65,6 +103,7 @@ export function openForm(warehouse = null) {
     save.disabled = true;
     const body = JSON.stringify({
       code: form.code.value, name: form.elements.name.value, widthMm: toMm(form.widthM), lengthMm: toMm(form.lengthM), heightMm: toMm(form.heightM),
+      ...(sites ? siteAnswer(form) : {}),
     });
     try {
       const saved = warehouse

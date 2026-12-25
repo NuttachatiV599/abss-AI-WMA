@@ -1,9 +1,9 @@
 // "นำเข้าผัง": a warehouse drawn from a customer's floor plan, brought in as one file and opened as a draft.
 
 import { api, esc, fmt } from './common.js';
-import { drawFloor, pageUrl } from './warehouses.js';
+import { drawFloor, pageUrl, siteAnswer, siteField, watchSite } from './warehouses.js';
 
-export function openPlanImport() {
+export function openPlanImport(sites) {
   const dialog = document.createElement('dialog');
   document.body.append(dialog);
   dialog.addEventListener('close', () => dialog.remove());
@@ -43,13 +43,20 @@ export function openPlanImport() {
       <div class="floor-preview">${drawFloor(w.widthMm, w.lengthMm)}</div>
       <p>โซน: ${zones.map((z) => esc(`${z.code} · ${z.name}`)).join(', ')}</p>
       <ul>${templates.map((t) => `<li><b>${esc(t.code)}</b> ${fmt(placed(t.code))} จุด × ${fmt(cells.get(t.code))} ช่อง ช่องละ ${fmt(t.capacityQty)} ${esc(t.capacityUom)}</li>`).join('')}${antennas ? `<li>เสาอากาศ RFID ${fmt(antennas)} จุด</li>` : ''}</ul>
+      <form class="form">${siteField(sites)}</form>
       <p class="msg err" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="ghost" data-cancel>ยกเลิก</button><button type="button" data-save>นำเข้าและเปิดผัง</button></div>`;
     cancel();
+    const form = dialog.querySelector('form');
+    watchSite(form);
+    form.addEventListener('submit', (e) => e.preventDefault());
     dialog.querySelector('[data-save]').addEventListener('click', async (e) => {
+      if (!form.reportValidity()) return;
+      // No answer leaves the site out: a corrected file for a warehouse that is here already does not take it off its site.
+      const site = form.elements.site.value ? siteAnswer(form) : {};
       e.target.disabled = true;
       try {
-        const { warehouse } = await api('/api/warehouses/import', { method: 'POST', body: JSON.stringify(plan) });
+        const { warehouse } = await api('/api/warehouses/import', { method: 'POST', body: JSON.stringify({ ...plan, warehouse: { ...w, ...site } }) });
         location.href = pageUrl('/layout.html', warehouse);
       } catch (err) { say(err.message); e.target.disabled = false; }
     });

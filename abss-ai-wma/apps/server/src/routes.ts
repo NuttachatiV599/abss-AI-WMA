@@ -18,6 +18,7 @@ import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
 import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.ts';
+import { deleteSite, listSites, searchElsewhere, updateSite } from './sites.ts';
 import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
@@ -62,6 +63,8 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/cycle_count_cells_one_open/, 'มีช่องที่คนอื่นเพิ่งเปิดใบนับไป โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
+  [/sites_tenant_id_name_key/, 'มีไซต์ชื่อนี้อยู่แล้ว'],
+  [/^location .* is in a warehouse of another site/, 'ช่องปลายทางไม่ได้อยู่ในไซต์เดียวกัน'],
   [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
   [/products_tenant_id_sku_key/, 'มี SKU นี้อยู่แล้ว'],
   [/product_uoms_barcode_key/, 'บาร์โค้ดนี้ใช้อยู่แล้วกับสินค้าอื่น'],
@@ -121,6 +124,13 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.post('/api/warehouses', (c) => reply(c, 'manager', async (tx, me) => createWarehouse(tx, await body(c), me.email)));
   app.post('/api/warehouses/import', (c) => reply(c, 'manager', async (tx, me) => importPlan(tx, await body(c), me.email)));
   app.put('/api/warehouses/:id', (c) => reply(c, 'manager', async (tx, me) => updateWarehouse(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // Sites: warehouses that stand together. A new one comes with its first warehouse (newSiteName).
+  app.get('/api/sites', (c) => reply(c, 'viewer', listSites));
+  app.put('/api/sites/:id', (c) => reply(c, 'manager', async (tx, me) => updateSite(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/sites/:id', (c) => reply(c, 'manager', (tx, me) => deleteSite(tx, uuidParam(c, 'id'), me.email)));
+  // The same search as below, in the other warehouses of the site: only how much is where.
+  app.get('/api/warehouses/:id/elsewhere', (c) => reply(c, 'viewer', (tx) => searchElsewhere(tx, uuidParam(c, 'id'), c.req.query())));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.
   app.get('/api/warehouses/:id/scene', (c) => reply(c, 'viewer', async (tx) => {
@@ -184,9 +194,12 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
       [loc.id])).rows;
     const history = (await tx.query(
       `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.created_at, a.reason, a.note,
-              CASE WHEN m.to_location_id = $1 THEN 'in' ELSE 'out' END AS direction
+              CASE WHEN m.to_location_id = $1 THEN 'in' ELSE 'out' END AS direction, o.warehouse AS other_warehouse, o.code AS other_code
          FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN stock_adjustments a ON a.movement_id = m.id
-        WHERE m.from_location_id = $1 OR m.to_location_id = $1 ORDER BY m.created_at DESC LIMIT 20`, [loc.id])).rows;
+         LEFT JOIN LATERAL ( -- the other end, when it is in another warehouse
+           SELECT w.code AS warehouse, x.code FROM locations x JOIN warehouses w ON w.id = x.warehouse_id
+            WHERE x.id IN (m.from_location_id, m.to_location_id) AND x.warehouse_id <> $2) o ON true
+        WHERE m.from_location_id = $1 OR m.to_location_id = $1 ORDER BY m.created_at DESC LIMIT 20`, [loc.id, loc.warehouse_id])).rows;
     const reach = (await reachCells(tx, loc.warehouse_id, [loc.id])).get(loc.id);
     return { ...loc, stock, history, edits: await cellEdits(tx, loc), inFront: reach?.inFront ?? [], noWay: reach?.noWay ?? false };
   }));
@@ -203,7 +216,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.post('/api/movements', (c) => reply(c, 'operator', async (tx, me) => {
     const b = await body<{
       warehouseId: string; type: 'receive' | 'pick' | 'transfer'; sku: string; qty: number; uom: string;
-      fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
+      fromCode?: string; toCode?: string; toWarehouseId?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
     if (!['receive', 'pick', 'transfer'].includes(b.type)) throw httpError(400, 'type ต้องเป็น receive / pick / transfer'); // an adjustment needs a reason: /adjust
     if (b.type === 'transfer') return transfer(tx, b.warehouseId, b, me.email);

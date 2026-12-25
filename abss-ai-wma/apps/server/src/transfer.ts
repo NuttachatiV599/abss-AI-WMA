@@ -1,4 +1,5 @@
-// Moving goods from one cell to another: what leaves the first cell must fit in the second.
+// Moving goods from one cell to another, also into another warehouse of the same site: what leaves the first cell must
+// fit in the second.
 
 import { assertFits } from './capacity.ts';
 import type { Tx } from './db.ts';
@@ -6,8 +7,8 @@ import { httpError } from './errors.ts';
 import { readGoods, type Goods, type GoodsInput } from './goods.ts';
 import { lockArrivals } from './putaway.ts';
 
-export interface TransferInput extends GoodsInput { fromCode?: string; toCode?: string }
-export interface Transfer { id: string; lotNo: string; fromCode: string; toCode: string }
+export interface TransferInput extends GoodsInput { fromCode?: string; toCode?: string; toWarehouseId?: string }
+export interface Transfer { id: string; lotNo: string; fromCode: string; toCode: string; /** Its code, when it is another one. */ toWarehouse: string | null }
 interface Balance { lot_no: string; free: number }
 
 /** The expiry and received dates are not asked for: they are the goods' own and travel with them. */
@@ -15,25 +16,40 @@ export async function transfer(tx: Tx, warehouseId: string, input: TransferInput
   const goods = await readGoods(tx, input);
   const fromCode = codeOf(input.fromCode, 'ต้นทาง');
   const toCode = codeOf(input.toCode, 'ปลายทาง');
-  if (fromCode === toCode) throw httpError(400, 'ต้นทางกับปลายทางเป็นช่องเดียวกัน');
-  await lockArrivals(tx, warehouseId); // the room we measure is still there when the goods land
+  const other = await otherWarehouse(tx, warehouseId, input.toWarehouseId);
+  const toWarehouseId = other?.id ?? warehouseId;
+  if (!other && fromCode === toCode) throw httpError(400, 'ต้นทางกับปลายทางเป็นช่องเดียวกัน');
+  // The room we measure is still there when the goods land. Both warehouses, in one order: two transfers the opposite ways cannot deadlock.
+  for (const id of [...new Set([warehouseId, toWarehouseId])].sort()) await lockArrivals(tx, id);
 
   // KEY SHARE: the cells cannot be retired by a layout publish or template edit until this commits.
   const { rows } = await tx.query(
-    "SELECT id, code FROM locations WHERE warehouse_id = $1 AND code = ANY($2) AND status <> 'retired' ORDER BY id FOR KEY SHARE", [warehouseId, [fromCode, toCode]]);
-  const idOf = (code: string): string => {
-    const row = rows.find((r) => r.code === code);
-    if (!row) throw httpError(400, `ไม่พบ Location ${code}`);
+    `SELECT id, warehouse_id, code FROM locations
+      WHERE ((warehouse_id = $1 AND code = $2) OR (warehouse_id = $3 AND code = $4)) AND status <> 'retired' ORDER BY id FOR KEY SHARE`,
+    [warehouseId, fromCode, toWarehouseId, toCode]);
+  const idOf = (warehouse: string, code: string): string => {
+    const row = rows.find((r) => r.warehouse_id === warehouse && r.code === code);
+    if (!row) throw httpError(400, `ไม่พบ Location ${code}${other && warehouse === other.id ? ` ในคลัง ${other.code}` : ''}`);
     return row.id;
   };
-  const [from, to] = [idOf(fromCode), idOf(toCode)];
+  const [from, to] = [idOf(warehouseId, fromCode), idOf(toWarehouseId, toCode)];
 
   const lotNo = await findLot(tx, goods, from, fromCode);
   await assertFits(tx, goods, to);
   const { id } = (await tx.query(
     "SELECT post_stock_movement($1, 'transfer', $2, $3, $4, $5, $6, $7, '', NULL, NULL, 'good', 'good', $8, $9) AS id",
     [warehouseId, goods.product.id, goods.qty, goods.uom, from, to, lotNo, goods.refDoc, actor])).rows[0];
-  return { id, lotNo, fromCode, toCode };
+  return { id, lotNo, fromCode, toCode, toWarehouse: other?.code ?? null };
+}
+
+/** The warehouse the goods go to, or null when they stay in this one. */
+async function otherWarehouse(tx: Tx, warehouseId: string, wanted: string | undefined): Promise<{ id: string; code: string } | null> {
+  if (!wanted || wanted === warehouseId) return null;
+  const other = (await tx.query(
+    `SELECT w.id, w.code, w.site_id = here.site_id AS same_site FROM warehouses w JOIN warehouses here ON here.id = $1 WHERE w.id = $2`, [warehouseId, wanted])).rows[0];
+  if (!other) throw httpError(400, 'ไม่พบคลังปลายทาง');
+  if (!other.same_site) throw httpError(409, `คลัง ${other.code} ไม่ได้อยู่ในไซต์เดียวกัน โอนตรงไม่ได้ ให้เบิกออกแล้วรับเข้าที่ปลายทาง`);
+  return other;
 }
 
 /** The Lot to take. Left blank it is the only one there; with several, the person is told which. */
