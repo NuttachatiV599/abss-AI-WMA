@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · เชื่อมระบบภายนอก</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/connect.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>เชื่อมระบบภายนอก</h1>
+  </header>
+
+  <main class="page">
+    <section class="card" id="reach" hidden></section>
+    <div class="columns">
+      <section class="card">
+        <h2>คีย์ที่ใช้อยู่</h2>
+        <div id="keys"></div>
+        <p class="msg" id="keys-msg" role="status"></p>
+      </section>
+      <section class="card">
+        <h2>สร้างคีย์ใหม่</h2>
+        <form id="key-form" class="form">
+          <label>ชื่อระบบ <input name="name" required maxlength="60" placeholder="เช่น โปรแกรมบัญชี"></label>
+          <fieldset><legend>ให้ทำอะไรได้บ้าง</legend><div id="key-rights"></div></fieldset>
+          <button>สร้างคีย์</button>
+          <p class="msg err" id="key-msg" role="alert"></p>
+        </form>
+      </section>
+    </div>
+
+    <section class="card" id="guide">
+      <h2>วิธีเรียกใช้ สำหรับผู้ดูแลระบบอีกฝั่ง</h2>
+      <pre id="example"></pre>
+      <ul>
+        <li>ส่งเอกสารเลขเดิมซ้ำได้ ระบบไม่สร้างใบซ้ำ ถ้าส่งแล้วไม่ได้รับคำตอบให้ส่งใหม่ได้เลย</li>
+        <li>ดึงข้อมูลทุก 15 นาทีในเวลาทำงานก็พอ ฐานข้อมูลแผนฟรีมีชั่วโมงใช้งานจำกัด การดึงถี่ตลอดทั้งวันทำให้ชั่วโมงหมดก่อนสิ้นเดือนและทั้งระบบจะหยุด</li>
+        <li>อย่าใส่คีย์ในหน้าเว็บหรือแอปที่ลูกค้าเปิดได้ เก็บไว้ฝั่งเซิร์ฟเวอร์เท่านั้น</li>
+      </ul>
+      <p><a id="openapi" href="/api/v1/openapi.json" download="awm-openapi.json">ดาวน์โหลดคู่มือ OpenAPI</a> <span class="muted">นำเข้า Postman หรือส่งให้ทีมที่จะเชื่อมได้เลย</span></p>
+      <div id="routes"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/connect.js"></script>
+</body>
+</html>

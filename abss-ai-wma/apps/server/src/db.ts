@@ -37,13 +37,9 @@ export interface Login {
  * app.user_id and app.tenant_id before `work` runs. `wantedCompany` comes from the x-tenant-id header:
  * it can only choose among the person's own companies.
  */
-export async function withLogin<T>(connect: Connect, email: string, wantedCompany: string | undefined,
-                                   work: (tx: Tx, login: Login) => Promise<T>): Promise<T> {
-  const { tx, release } = await connect();
-  try {
-    await tx.query('BEGIN');
-    await tx.query('SET LOCAL ROLE awm_app');
-    await tx.query("SELECT set_config('search_path', 'awm, public', true)");
+export function withLogin<T>(connect: Connect, email: string, wantedCompany: string | undefined,
+                             work: (tx: Tx, login: Login) => Promise<T>): Promise<T> {
+  return asApp(connect, async (tx) => {
     const rows = (await tx.query('SELECT * FROM login($1)', [email])).rows;
     const first = rows[0];
     const companies: Company[] = rows.filter((r) => r.tenant_id)
@@ -55,7 +51,33 @@ export async function withLogin<T>(connect: Connect, email: string, wantedCompan
     };
     await tx.query("SELECT set_config('app.user_id', $1, true), set_config('app.tenant_id', $2, true)",
       [login.userId ?? '', company?.id ?? '']);
-    const result = await work(tx, login);
+    return work(tx, login);
+  });
+}
+
+/** An outside system, signed in with a key instead of a person's email. `actor` is its name in the history. */
+export interface KeyLogin { name: string; actor: string; rights: string[]; company: { code: string; name: string } }
+
+/**
+ * The same for a key (src/keys.ts): its company is the only one it can see, and with no app.user_id set
+ * the database refuses it everything that asks for an admin. `null` = no such key.
+ */
+export function withKey<T>(connect: Connect, hash: string, work: (tx: Tx, login: KeyLogin | null) => Promise<T>): Promise<T> {
+  return asApp(connect, async (tx) => {
+    const key = (await tx.query('SELECT * FROM api_login($1)', [hash])).rows[0];
+    await tx.query("SELECT set_config('app.user_id', '', true), set_config('app.tenant_id', $1, true)", [key?.tenant_id ?? '']);
+    return work(tx, key ? { name: key.name, actor: `API · ${key.name}`, rights: key.rights, company: { code: key.tenant_code, name: key.tenant_name } } : null);
+  });
+}
+
+/** One transaction as awm_app, which sees no company until app.tenant_id is set. */
+async function asApp<T>(connect: Connect, work: (tx: Tx) => Promise<T>): Promise<T> {
+  const { tx, release } = await connect();
+  try {
+    await tx.query('BEGIN');
+    await tx.query('SET LOCAL ROLE awm_app');
+    await tx.query("SELECT set_config('search_path', 'awm, public', true)");
+    const result = await work(tx);
     await tx.query('COMMIT');
     return result;
   } catch (err) {

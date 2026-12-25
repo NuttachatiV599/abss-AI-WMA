@@ -31,6 +31,7 @@ const NAV = [
   ] },
   { title: 'ตรวจสอบและตั้งค่า', items: [
     { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
+    { id: 'connect', href: '/connect.html', label: 'เชื่อมระบบภายนอก', need: 'people', icon: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>' },
     { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', need: 'people', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];

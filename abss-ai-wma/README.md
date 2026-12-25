@@ -180,6 +180,13 @@ What the app does today:
   stored, so **กลับไปใช้ค่าเริ่มต้น** clears them, and a new role starts from its own defaults. The rights are one list, `public/roles.js`: the check boxes, the menu, the buttons and the API
   (`reply(c, '<right>', …)` in `routes.ts`) all follow it. Managing people cannot be ticked: it takes the admin role, in the database too. Every change is in the history.
 
+- **Outside systems** (`/connect.html`, admins; `/api/v1`, `src/public-api.ts`): an ERP, an accounting program or an online shop signs in with a key instead of an email. A key belongs to one
+  company, has its own ticks (look, products, pick orders, purchase orders), is shown once and kept only as a SHA-256, and stops at once when it is revoked. History names the system (`API · <name>`). The API
+  speaks in warehouse codes, SKUs and the other system's document numbers; sending the same document again returns the one that is there, so a caller without an answer repeats itself safely.
+  `available` in the stock is what can still be sold: less what is held, reserved, or on an open order. `/movements` is the ledger as a feed with a cursor, two minutes behind, so that nothing is skipped.
+  The recipient sent with an order is there when it is packed. The page shows every route from `/api/v1/openapi.json`, and says whether Cloudflare Access lets outside systems through yet:
+  that takes an Access application for `<host>/api/v1` and `<host>/api/v1/*` with a Bypass policy. 120 calls a minute per address (`ratelimits` in `wrangler.jsonc`).
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -232,6 +239,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
 | `db/migrations/020_member_rights.sql` | What one person has more or less than their role (`memberships.allow`, `deny`) |
+| `db/migrations/021_api_keys.sql`, `apps/server/src/keys.ts`, `public-api.ts`, `openapi.ts`, `public/connect.*` | Outside systems: their keys, `/api/v1`, its description and its page. A new route goes in `openapi.ts` (a test checks) |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
@@ -345,7 +353,10 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | PUT · DELETE | `/api/warehouses/:id/layout/draft` | Save the whole draft and get it checked; throw it away |
 | POST | `/api/warehouses/:id/layout/publish` | Publish the reviewed revision, regenerating cells in one transaction |
 | POST | `/api/warehouses/:id/zones` | Add a zone |
+| GET · POST · DELETE | `/api/keys` · `/api/keys/:id` | Keys of outside systems (admin): `{ name, rights }`, answers the key once; revoke one |
+
+`/api/v1` is for outside systems and is described in `src/openapi.ts`. The routes above belong to the pages and change with them.
 
 ## Not built yet
 
-Carrier APIs, noting that a shipment was delivered, sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Telling outside systems by webhook when something happens (they ask), ready-made connectors for a named ERP or shop, carrier APIs, noting that a shipment was delivered, sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

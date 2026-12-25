@@ -93,6 +93,8 @@ export async function insertOrder(tx: Tx, warehouseId: string, order: { refDoc: 
     `INSERT INTO pick_orders (warehouse_id, no, ref_doc, note, created_by, rest_of)
      SELECT $1, coalesce(max(no), 0) + 1, $2, $3, $4, $5 FROM pick_orders WHERE warehouse_id = $1 RETURNING id, no`, [warehouseId, order.refDoc, order.note, actor, restOf])).rows[0];
   await writeLines(tx, id, order.lines);
+  // where an outside system said it goes
+  if (restOf) await tx.query('INSERT INTO packings (order_id, recipient, address, phone, updated_by) SELECT $1, recipient, address, phone, $3 FROM packings WHERE order_id = $2', [id, restOf, actor]);
   await audit(tx, 'pick_order', id, 'create', null, { no, ...order }, actor);
   return { id, no };
 }
@@ -213,6 +215,6 @@ const writeLines = (tx: Tx, id: string, lines: NewLine[]) => tx.query(
      FROM jsonb_to_recordset($2::jsonb) AS x(no int, "productId" uuid, "lotNo" text, qty numeric, uom text)`,
   [id, JSON.stringify(lines.map((l, i) => ({ no: i + 1, ...l })))]);
 
-async function readOrder(tx: Tx, input: OrderInput): Promise<{ refDoc: string | null; note: string | null; lines: Line[] }> {
+export async function readOrder(tx: Tx, input: OrderInput): Promise<{ refDoc: string | null; note: string | null; lines: Line[] }> {
   return { lines: await readLines(tx, input.lines, 'ใบเบิก'), refDoc: text(input.refDoc, 'เอกสารอ้างอิง', 60, false), note: text(input.note, 'หมายเหตุ', 200, false) };
 }

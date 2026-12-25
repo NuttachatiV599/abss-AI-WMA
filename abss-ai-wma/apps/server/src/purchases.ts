@@ -234,7 +234,7 @@ async function writeLines(tx: Tx, id: string, lines: Awaited<ReturnType<typeof r
      ON CONFLICT (order_id, product_id, uom) DO UPDATE SET line_no = EXCLUDED.line_no, qty = EXCLUDED.qty, qty_base = EXCLUDED.qty_base`, [id, list]);
 }
 
-async function readPurchase(tx: Tx, input: PurchaseInput) {
+export async function readPurchase(tx: Tx, input: PurchaseInput) {
   const given = Array.isArray(input.lines) ? input.lines.map((l) => ({ sku: l?.sku, qty: l?.qty, uom: l?.uom })) : undefined; // which Lot comes is known at the door
   return {
     code: text(input.code, 'เลขที่ใบสั่งซื้อ', 60)!, supplier: text(input.supplier, 'ผู้ขาย', 120, false), expectedDate: date(input.expectedDate, 'วันที่นัดส่ง'),
