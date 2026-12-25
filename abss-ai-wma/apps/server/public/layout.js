@@ -550,7 +550,9 @@ window.addEventListener('pointerup', (ev) => {
     // a click is enough; Shift keeps the tool for the next one
     if (!d.moved) d.preview = replaceItem(state.doc, antennaAt(d.from, d.id));
     if (!ev.shiftKey) setMode({ kind: 'select' });
-    select(d.id);
+    const placed = find(d.id, d.preview);
+    // every level here has one already: show it instead of hanging a second in the same place
+    if (placed.heightMm === null) { d.preview = null; select(antennasAt(middle(placed)).at(-1).id); } else select(d.id);
   } else if (d.kind === 'draw') {
     setMode({ kind: 'select' });
     const area = d.preview && find(d.id, d.preview);
@@ -571,14 +573,97 @@ function areaBetween(a, b, id) {
   const zone = state.mode.area === 'zone';
   return { id, kind: state.mode.area, zoneId: zone ? $('#zone').value : null, name: '', heightMm: HEIGHT_MM[state.mode.area] ?? 0, ...cornerBox(on(a), on(b)) };
 }
-/** Centred on the grid point, inside the walls, and as high as the one placed before it. */
+/** Centred on the grid point and inside the walls, at the height that suits what is below. */
 function antennaAt(p, id) {
   const on = (v, max) => clamp(toGrid(v) - ANTENNA_MM / 2, 0, max - ANTENNA_MM);
-  const last = state.doc.areas.findLast((a) => a.kind === 'antenna');
-  return {
-    id, kind: 'antenna', zoneId: null, name: '', heightMm: last?.heightMm ?? HEIGHT_MM.antenna,
+  const antenna = {
+    id, kind: 'antenna', zoneId: null, name: '', heightMm: HEIGHT_MM.antenna,
     posXMm: on(p.x, state.warehouse.width_mm), posYMm: on(p.y, state.warehouse.length_mm), widthMm: ANTENNA_MM, lengthMm: ANTENNA_MM,
   };
+  return { ...antenna, heightMm: freeHeight(antenna) };
+}
+
+// ───────────────────────── antennas on the levels of a rack ─────────────────────────
+const UNDER_BOARD_MM = 30; // an antenna for a level hangs this far below the level's top
+const middle = (a) => ({ x: a.posXMm + a.widthMm / 2, y: a.posYMm + a.lengthMm / 2 });
+const antennas = () => state.doc.areas.filter((a) => a.kind === 'antenna');
+/** Where an antenna for each level hangs, bottom level first. */
+const levelHeights = (rack) => {
+  let top = rack.posZMm;
+  return state.templates.get(rack.templateId).levelHeightsMm.map((h) => (top += h) - UNDER_BOARD_MM);
+};
+/** The bay below an antenna and the level it hangs over, or null. Above the rack counts as its top level. */
+function slotUnder(rack, antenna) {
+  const p = middle(antenna);
+  const bay = cellsOf(rack).find((c) => {
+    const b = onFloor(rack, c);
+    return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  });
+  if (!bay) return null;
+  const level = levelHeights(rack).findIndex((h) => antenna.heightMm <= h + UNDER_BOARD_MM) + 1;
+  return { bay: bay.bay, level: level || state.templates.get(rack.templateId).levels };
+}
+const hasLevels = (rack) => state.templates.get(rack.templateId).rackType !== 'floor_bulk';
+const rackUnder = (antenna) => state.doc.racks.find((r) => hasLevels(r) && slotUnder(r, antenna));
+
+const antennasAt = (p) => antennas().filter((a) => Math.hypot(middle(a).x - p.x, middle(a).y - p.y) < ANTENNA_MM / 2);
+/** Over a rack: the level used last if it is free at this spot, else the lowest free one, null when every level has one.
+ *  Elsewhere: as the last one there, above any other. */
+function freeHeight(antenna) {
+  const at = middle(antenna);
+  const here = antennasAt(at);
+  const last = antennas().at(-1);
+  const rack = rackUnder(antenna);
+  if (rack) {
+    const taken = new Set(here.map((a) => slotUnder(rack, a)?.level));
+    const free = levelHeights(rack).filter((_, i) => !taken.has(i + 1));
+    return free.includes(last?.heightMm) ? last.heightMm : free[0] ?? null;
+  }
+  if (here.length > 0) return Math.max(...here.map((a) => a.heightMm)) + 500;
+  return antennas().findLast((a) => !rackUnder(a))?.heightMm ?? HEIGHT_MM.antenna;
+}
+
+/** A new antenna in the middle of a bay, over one of its levels, named after the zone: S1-A9. */
+function addAntenna(rack, bay, level) {
+  const b = onFloor(rack, cellsOf(rack).find((c) => c.bay === bay && c.level === level));
+  const prefix = `${zoneOf(rack.zoneId)?.code}-A`;
+  const names = new Set(antennas().map((a) => a.name));
+  let n = 1;
+  while (names.has(prefix + n)) n++;
+  const antenna = {
+    id: crypto.randomUUID(), kind: 'antenna', zoneId: null, name: prefix + n, heightMm: levelHeights(rack)[level - 1],
+    posXMm: Math.round(b.x + (b.w - ANTENNA_MM) / 2), posYMm: Math.round(b.y + (b.h - ANTENNA_MM) / 2), widthMm: ANTENNA_MM, lengthMm: ANTENNA_MM,
+  };
+  change(antenna);
+}
+
+/** The rack from the front: which bays have an antenna over which level. */
+function antennaPicker(rack) {
+  const cells = cellsOf(rack);
+  const inSlot = new Map();
+  for (const a of antennas()) {
+    const slot = slotUnder(rack, a);
+    if (slot) inSlot.set(`${slot.bay}.${slot.level}`, [...(inSlot.get(`${slot.bay}.${slot.level}`) ?? []), a]);
+  }
+  const button = (c) => {
+    const own = inSlot.get(`${c.bay}.${c.level}`) ?? [];
+    const where = `ช่อง ${two(rack.bayStart + c.bay - 1)} ชั้น ${two(c.level)}`;
+    const hint = own.length ? `${where}: ${own.map((a) => `${a.name || 'เสาอากาศ'} สูง ${fmt(a.heightMm / 1000)} ม.`).join(', ')} คลิกเพื่อแก้` : `${where}: คลิกเพื่อติดเสาอากาศ`;
+    // several in one slot: each click goes to the next
+    const next = own[(own.findIndex((a) => a.id === state.selected) + 1) % own.length];
+    return `<button type="button" class="cell slot ${own.length ? 'has' : ''}" ${next ? `data-antenna="${next.id}"` : `data-add-antenna="${c.bay}.${c.level}"`}
+      aria-pressed="${own.some((a) => a.id === state.selected)}" aria-label="${esc(hint)}" title="${esc(hint)}">${own.length > 1 ? own.length : own.length ? '' : '+'}</button>`;
+  };
+  const levels = [...new Set(cells.map((c) => c.level))].sort((a, b) => b - a);
+  return `<h4>เสาอากาศ RFID แต่ละชั้น · แถว ${esc(rackName(rack))}</h4>
+    <div class="cells antennas">${levels.map((n) => `<div class="cell-line"><span>ชั้น ${two(n)}</span>${cells.filter((c) => c.level === n).map(button).join('')}</div>`).join('')}</div>
+    <p class="muted small">มองจากด้านหน้า ชั้นบนอยู่บน กด + เพื่อติดเหนือสินค้าในชั้นนั้น กดจุดแดงเพื่อแก้หรือลบ</p>`;
+}
+/** Which level an antenna over a rack belongs to; its exact height stays open to typing. */
+function levelSelect(rack, antenna) {
+  const heights = levelHeights(rack);
+  return `<label>ติดเหนือชั้น <select name="level">${heights.includes(antenna.heightMm) ? '' : '<option value="">กำหนดความสูงเอง</option>'}
+    ${heights.map((h, i) => `<option value="${h}" ${h === antenna.heightMm ? 'selected' : ''}>ชั้น ${two(i + 1)} (สูง ${fmt(h / 1000)} ม.)</option>`).join('')}</select></label>`;
 }
 
 function showCursor(ev, p) {
@@ -863,6 +948,7 @@ function rackForm(r) {
     <div class="row">${number('boxX', 'ระยะจากซ้าย (มม.)', b.x)}${number('boxY', 'ระยะจากล่าง (มม.)', b.y)}</div>
     <p class="muted small">กินพื้นที่ ${fmt(b.w)} × ${fmt(b.h)} มม. · ${cells.length ? `รหัส ${esc(cellCode(r, cells[0]))} ถึง ${esc(cellCode(r, cells.at(-1)))} · ` : ''}${cellCount(t, r.cellFilter)} ช่อง<br>แถบสีเข้มที่ปลายโครงคือฝั่งช่องแรก</p>
     ${cellPicker(r, t)}
+    ${hasLevels(r) ? antennaPicker(r) : ''}
     <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบทั้งโครง</button></div></form>`;
 }
 
@@ -907,18 +993,21 @@ const NAME_HINT = { aisle: 'ทางเดินหลัก', structure: 'เ�
 const AREA_HINT = {
   aisle: 'ทางเดินที่ชิดกองพื้น (ห่างไม่เกิน 60 ซม.) คือด้านที่เข้าหยิบ ระบบใช้บอกว่าต้องย้ายกองไหนก่อน',
   structure: 'เครื่องจักร ห้อง หรือผนัง ระบบจะเตือนถ้าวางโครงทับ',
-  antenna: 'แสดงตำแหน่งติดตั้งเท่านั้น ยังไม่ได้รับข้อมูลจากเครื่องอ่าน RFID หลายตัวที่จุดเดียวกันเห็นเป็นจุดเดียวพร้อมจำนวน คลิกซ้ำเพื่อเลือกตัวถัดไป',
+  antenna: 'แสดงตำแหน่งติดตั้งเท่านั้น ยังไม่ได้รับข้อมูลจากเครื่องอ่าน RFID ติดซ้อนกันคนละความสูงที่จุดเดียวกันได้ บนผังเห็นเป็นจุดเดียวพร้อมจำนวน คลิกซ้ำเพื่อเลือกตัวถัดไป',
 };
 function areaForm(a) {
   const solid = a.kind === 'structure' || a.kind === 'antenna';
+  const rack = a.kind === 'antenna' ? rackUnder(a) : null;
   return `<h3>${KIND_TH[a.kind]}</h3><form class="form" data-item="${a.id}">
     ${a.kind === 'zone' ? `<label>โซน <select name="zoneId">${zoneOptions(a.zoneId)}</select></label>`
       : `<label>ชื่อ <input name="name" maxlength="80" value="${esc(a.name)}" placeholder="${NAME_HINT[a.kind]}"></label>
         <p class="muted small">${AREA_HINT[a.kind]}</p>`}
     <div class="row">${number('boxX', 'ระยะจากซ้าย (มม.)', a.posXMm)}${number('boxY', 'ระยะจากล่าง (มม.)', a.posYMm)}</div>
     <div class="row">${number('widthMm', 'กว้าง (มม.)', a.widthMm, 1)}${number('lengthMm', 'ยาว (มม.)', a.lengthMm, 1)}</div>
+    ${rack ? levelSelect(rack, a) : ''}
     ${solid ? number('heightMm', a.kind === 'antenna' ? 'ติดสูงจากพื้น (มม.)' : 'สูง (มม.)', a.heightMm, 0) : ''}
-    <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบ</button></div></form>`;
+    <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบ</button></div>
+    ${rack ? antennaPicker(rack) : ''}</form>`;
 }
 
 $('#inspector').addEventListener('submit', (ev) => ev.preventDefault());
@@ -931,6 +1020,7 @@ $('#inspector').addEventListener('change', (ev) => {
     const b = boxOf(item);
     return change(moveTo(item, name === 'boxX' ? Number(value) : b.x, name === 'boxY' ? Number(value) : b.y));
   }
+  if (name === 'level') return change({ ...item, heightMm: Number(value) });
   if (name === 'templateId') {
     // keep the covered corner where it is, whatever the new size
     const b = boxOf(item);
@@ -943,7 +1033,9 @@ $('#inspector').addEventListener('change', (ev) => {
 $('#inspector').addEventListener('click', (ev) => {
   const item = find(ev.target.closest('form')?.dataset.item, state.doc);
   if (!item) return;
-  const { rotate, do: action, cell } = ev.target.dataset;
+  const { rotate, do: action, cell, antenna, addAntenna: slot } = ev.target.dataset;
+  if (antenna) { select(antenna); return render(); }
+  if (slot) return addAntenna(item.templateId ? item : rackUnder(item), ...slot.split('.').map(Number));
   if (cell) {
     if (!state.picked.delete(cell)) state.picked.add(cell);
     return render();
