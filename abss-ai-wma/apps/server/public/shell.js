@@ -3,6 +3,7 @@
 // A page is an HTML file with <aside id="side" class="side">, <header class="bar"> with its <h1> and own
 // tools, and <main>. Its script starts with `await openPage('<id in NAV>')`. To add a page: add its line to NAV.
 
+import { drawBell, startBell } from './bell.js';
 import { $, api, esc, COMPANY_KEY } from './common.js';
 import { forgetCopies, keepCopies } from './offline-copy.js';
 import { ROLE_TH, nameOf } from './roles.js';
@@ -32,6 +33,7 @@ const NAV = [
   { title: 'ตรวจสอบและตั้งค่า', items: [
     { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
     { id: 'connect', href: '/connect.html', label: 'เชื่อมระบบภายนอก', need: 'people', icon: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>' },
+    { id: 'files', href: '/files.html', label: 'รับไฟล์อัตโนมัติ', need: 'files', icon: '<path d="M3 6.5h6l2 2.5h10v10.5H3z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/>' },
     { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', need: 'people', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];
@@ -59,6 +61,7 @@ export async function openPage(id, { beforeLeave = async () => {}, onUnreachable
     if (need && !can(...need)) return gate('เปิดหน้านี้ไม่ได้', `บัญชีนี้ไม่มีสิทธิ์ ${need.map((n) => `“${nameOf(n)}”`).join(' หรือ ')} ให้ผู้ดูแลระบบเปิดให้`, me), null;
     const warehouses = await api('/api/warehouses');
     const warehouse = chooseWarehouse(warehouses, me);
+    if (can('files')) startBell(beforeLeave);
     if (warehouse) for (const a of document.querySelectorAll('#side a[href^="/"]')) a.search = `?warehouse=${warehouse.id}`;
     if ($('#warehouse')) showSwitcher({ warehouses, current: warehouse, beforeLeave });
     keepCopies(me, warehouse);
@@ -159,6 +162,7 @@ function drawFrame(id, beforeLeave) {
     </nav>
     <div id="me" class="me"></div>`;
   $('.bar').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-button" id="menu" aria-controls="side" aria-label="เมนู">${icon(MENU)}</button>`);
+  drawBell();
   document.body.insertAdjacentHTML('beforeend', '<div id="scrim"></div>');
   markCurrent(id);
   $('#side [aria-current]')?.scrollIntoView({ block: 'nearest' }); // the menu can be longer than the screen

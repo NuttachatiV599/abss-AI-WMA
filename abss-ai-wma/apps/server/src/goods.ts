@@ -57,41 +57,50 @@ export async function assertSameExpiry(tx: Tx, code: string, goods: { sku: strin
 }
 
 export interface Line { productId: string; sku: string; lotNo: string; qty: number; uom: string; baseQty: number }
+export interface LineInput { sku?: unknown; qty?: unknown; uom?: unknown; lotNo?: unknown }
+const skuOf = (l: LineInput) => String(l?.sku ?? '').trim().toUpperCase();
+
+/** Checks single lines of a document: what each asks for, or an error that says why not. `given`: every line that will be asked about. */
+export async function lineReader(tx: Tx, given: LineInput[]) {
+  const products = new Map((await tx.query(
+    `SELECT p.id, p.sku, p.base_uom, (SELECT coalesce(json_object_agg(u.uom, u.factor_to_base), '{}') FROM product_uoms u WHERE u.product_id = p.id) AS factors
+       FROM products p WHERE p.sku = ANY($1)`, [given.map(skuOf)])).rows.map((p) => [p.sku as string, p]));
+  return (l: LineInput) => {
+    const sku = skuOf(l);
+    const product = products.get(sku);
+    if (!product) throw httpError(400, sku ? 'ไม่พบสินค้านี้' : 'ใส่ SKU');
+    const uom: string = blank(l.uom) ? product.base_uom : unit(l.uom, 'หน่วย');
+    const factor: number | undefined = uom === product.base_uom ? 1 : product.factors[uom];
+    if (!factor) throw httpError(400, `ไม่มีหน่วย ${uom}`);
+    const qty = number(l.qty, 'จำนวน', MAX_QTY, 3);
+    if (!qty) throw httpError(400, 'ใส่จำนวน');
+    return { productId: product.id as string, sku, uom, factor, qty, lotNo: text(l.lotNo, 'Lot', 40, false) ?? '' };
+  };
+}
 
 /**
  * The lines of an order (`document` names its kind), checked, or an error that names the line.
  * The same product, unit and Lot twice is one line with both quantities.
  */
-export async function readLines(tx: Tx, given: { sku?: unknown; qty?: unknown; uom?: unknown; lotNo?: unknown }[] | undefined, document: string): Promise<Line[]> {
+export async function readLines(tx: Tx, given: LineInput[] | undefined, document: string): Promise<Line[]> {
   if (!Array.isArray(given) || given.length === 0) throw httpError(400, 'ใส่สินค้าอย่างน้อย 1 รายการ');
   if (given.length > MAX_LINES) throw httpError(400, `${document}หนึ่งใบมีได้ไม่เกิน ${MAX_LINES} รายการ`);
-  const skuOf = (l: { sku?: unknown }) => String(l?.sku ?? '').trim().toUpperCase();
-  const products = new Map((await tx.query(
-    `SELECT p.id, p.sku, p.base_uom, (SELECT coalesce(json_object_agg(u.uom, u.factor_to_base), '{}') FROM product_uoms u WHERE u.product_id = p.id) AS factors
-       FROM products p WHERE p.sku = ANY($1)`, [given.map(skuOf)])).rows.map((p) => [p.sku as string, p]));
+  const read = await lineReader(tx, given);
 
   const lines = new Map<string, Line>();
   given.forEach((l, i) => {
-    const sku = skuOf(l);
-    const where = `รายการที่ ${i + 1}${sku ? ` (${sku.slice(0, 40)})` : ''}`;
     try {
-      const product = products.get(sku);
-      if (!product) throw httpError(400, sku ? 'ไม่พบสินค้านี้' : 'ใส่ SKU');
-      const uom = blank(l.uom) ? product.base_uom : unit(l.uom, 'หน่วย');
-      const factor = uom === product.base_uom ? 1 : product.factors[uom];
-      if (!factor) throw httpError(400, `ไม่มีหน่วย ${uom}`);
-      const qty = number(l.qty, 'จำนวน', MAX_QTY, 3);
-      if (!qty) throw httpError(400, 'ใส่จำนวน');
-      const lotNo = text(l.lotNo, 'Lot', 40, false) ?? '';
+      const { productId, sku, uom, factor, qty, lotNo } = read(l);
       const key = JSON.stringify([sku, uom, lotNo]);
-      const line = lines.get(key) ?? { productId: product.id, sku, lotNo, qty: 0, uom, baseQty: 0 };
+      const line = lines.get(key) ?? { productId, sku, lotNo, qty: 0, uom, baseQty: 0 };
       line.qty = round(line.qty + qty);
       if (line.qty > MAX_QTY || line.qty * factor > MAX_BASE_QTY) throw httpError(400, 'จำนวนมากเกินไป');
       line.baseQty = round(line.qty * factor);
       if (line.baseQty <= 0) throw httpError(400, 'จำนวนน้อยเกินไป');
       lines.set(key, line);
     } catch (e: any) {
-      if (e.statusCode) e.message = `${where}: ${e.message}`;
+      const sku = skuOf(l);
+      if (e.statusCode) e.message = `รายการที่ ${i + 1}${sku ? ` (${sku.slice(0, 40)})` : ''}: ${e.message}`;
       throw e;
     }
   });

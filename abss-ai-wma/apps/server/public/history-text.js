@@ -22,7 +22,7 @@ export const EVENT_TH = {
   'warehouse.create': 'เพิ่มคลัง', 'warehouse.edit': 'แก้คลัง', 'warehouse.export_stock': 'ดาวน์โหลดสต็อกสำรอง', 'site.create': 'เพิ่มไซต์', 'site.edit': 'แก้ไซต์', 'site.delete': 'ลบไซต์',
   'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'carrier.create': 'เพิ่มขนส่ง', 'carrier.edit': 'แก้ขนส่ง',
   'membership.set': 'ให้สิทธิ์ผู้ใช้', 'membership.remove': 'ถอนผู้ใช้ออก', 'company.create': 'สร้างบริษัท',
-  'api_key.create': 'สร้างคีย์ API', 'api_key.revoke': 'ยกเลิกคีย์ API',
+  'api_key.create': 'สร้างคีย์ API', 'api_key.revoke': 'ยกเลิกคีย์ API', 'file_settings.edit': 'แก้รูปแบบไฟล์ที่รับ',
 };
 export const titleOf = (e) => EVENT_TH[`${e.entity}.${e.action}`] ?? `${e.entity} ${e.action}`;
 
@@ -46,6 +46,7 @@ const FIELDS = {
   zone_type: ['ประเภทโซน', (v) => ZONE_TH[v] ?? v], site_name: ['ไซต์'], address: ['ที่อยู่'], phone: ['โทร'], trackingUrl: ['ลิงก์ติดตาม'], active: ['ใช้งาน', yes],
   supplier: ['ผู้ขาย'], expectedDate: ['กำหนดส่ง'], inspect: ['ต้องตรวจ QC', yes], refDoc: ['อ้างอิง'], note: ['หมายเหตุ'], lines: ['รายการ', goods],
   carrier: ['ขนส่ง'], plate: ['ทะเบียนรถ'], driver: ['คนขับ'], trackingNo: ['เลขติดตาม'], recipient: ['ผู้รับ'],
+  productsFile: ['ไฟล์สินค้า'], purchasesFile: ['ไฟล์ใบสั่งซื้อ'], ordersFile: ['ไฟล์ใบเบิก'], plants: ['รหัสโรงงาน'], usualWarehouse: ['คลังเมื่อไฟล์ไม่ระบุ'],
 };
 const show = (key, v) => (v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0) ? '' : (FIELDS[key][1] ?? String)(v));
 

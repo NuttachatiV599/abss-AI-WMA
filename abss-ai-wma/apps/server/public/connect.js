@@ -96,7 +96,7 @@ function fields(schema, path = '') {
   });
 }
 const table = (title, rows) => (rows.length ? `<h4>${title}</h4><table><tbody>${rows.join('')}</tbody></table>` : '');
-const shape = (part) => part?.content['application/json'].schema;
+const shape = (part) => part.content['application/json']?.schema;
 
 async function showGuide(warehouse) {
   const doc = await api('/api/v1/openapi.json');
@@ -114,7 +114,7 @@ async function showGuide(warehouse) {
     <details class="route"><summary><span class="method">${method.toUpperCase()}</span><code>${esc(path)}</code><span>${esc(op.summary)}</span></summary>
       <div class="inside">${op.description ? `<p>${esc(op.description)}</p>` : ''}
         ${table('ใน URL', op.parameters.map((p) => `<tr><td>${esc(p.name)}${p.required ? ' *' : ''}</td><td>${esc(p.description)}${p.schema.example ? ` · เช่น ${esc(p.schema.example)}` : ''}</td></tr>`))}
-        ${op.requestBody ? table('ที่ส่ง (JSON)', fields(shape(op.requestBody))) : ''}
+        ${op.requestBody && shape(op.requestBody) ? table('ที่ส่ง (JSON)', fields(shape(op.requestBody))) : ''}
         ${table('ที่ได้กลับ', fields(shape(op.responses[200])))}</div></details>`).join('')}`).join('');
 }
 

@@ -1,5 +1,5 @@
 /* Keys of outside systems, and how to call the API. Colours come from style.css. */
-#reach, #guide { max-width: 1180px; margin-bottom: 16px; } #guide { margin-top: 16px; }
+#reach, #guide, #by-file { max-width: 1180px; margin-bottom: 16px; } #guide, #by-file { margin-top: 16px; }
 #reach h2 .chip { margin-left: 8px; font-weight: 400; }
 #reach ol { margin: 10px 0; padding-left: 22px; } #reach li { padding: 3px 0; }
 #reach code, #guide code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · รับไฟล์อัตโนมัติ</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/files.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>รับไฟล์อัตโนมัติ</h1>
+  </header>
+
+  <main class="page">
+    <section id="came">
+      <div class="page-head">
+        <label class="only"><input type="checkbox" id="refused-only"> เฉพาะที่ไม่รับ</label>
+        <div class="page-actions"><button type="button" id="send">ส่งไฟล์เอง</button><input type="file" id="pick" hidden multiple aria-label="ไฟล์ที่จะส่ง"></div>
+      </div>
+      <p id="msg" class="msg" role="status"></p>
+      <div id="list"></div>
+    </section>
+
+    <section id="formats">
+      <h2>รูปแบบที่รับ</h2>
+      <p class="muted">ไฟล์ที่ชื่อ นามสกุล หรือคอลัมน์ไม่ตรงตามนี้ ระบบไม่รับทั้งไฟล์ และแจ้งที่กระดิ่ง</p>
+      <div class="cards" id="format-cards"></div>
+    </section>
+
+    <section class="card" id="install" data-need="people">
+      <h2>ติดตั้งที่เครื่องของลูกค้า</h2>
+      <p class="plain">ทำครั้งเดียวบน Windows ที่เปิดโฟลเดอร์ที่ SAP วางไฟล์ได้ หลังจากนั้นระบบดูโฟลเดอร์ทุก 1 นาที</p>
+      <ol>
+        <li>เปิดทางให้ระบบภายนอก และสร้างคีย์ที่มีสิทธิ์สินค้า ใบเบิก และใบสั่งซื้อ ที่หน้า <a href="/connect.html">เชื่อมระบบภายนอก</a></li>
+        <li><a href="/awm-files.ps1" download>ดาวน์โหลด awm-files.ps1</a> ไปวางในโฟลเดอร์ถาวร เช่น <code>C:\AWM</code></li>
+        <li>เปิด PowerShell แบบ Run as administrator แล้วสั่ง <pre id="command"></pre></li>
+        <li>ตอบตามที่ถาม คือโฟลเดอร์ของ SAP คีย์ และบัญชี Windows ที่เขียนโฟลเดอร์นั้นได้</li>
+      </ol>
+      <p class="plain muted">ไฟล์ที่รับแล้วย้ายไป <code>AWM-done</code> ไฟล์ที่ไม่รับย้ายไป <code>AWM-error</code> พร้อมไฟล์เหตุผล ถ้าอินเทอร์เน็ตหลุดไฟล์รออยู่และส่งใหม่เอง แก้ไฟล์แล้ววางกลับที่โฟลเดอร์เดิมได้เลย</p>
+    </section>
+  </main>
+
+  <script type="module" src="/files.js"></script>
+</body>
+</html>

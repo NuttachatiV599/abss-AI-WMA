@@ -12,7 +12,7 @@ export const KINDS = {
   counts: ['opening_count', 'cycle_count'],
   layout: ['layout', 'zone', 'location', 'rack_template', 'warehouse', 'site'],
   master: ['product', 'carrier'],
-  people: ['membership', 'company', 'api_key'],
+  people: ['membership', 'company', 'api_key', 'file_settings'],
 } as const;
 export type Kind = keyof typeof KINDS;
 
