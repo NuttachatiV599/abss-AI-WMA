@@ -9,6 +9,8 @@ import { nameOf } from '../public/roles.js';
 import { withKey, type Connect, type KeyLogin, type Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { blank, text } from './fields.ts';
+import { MAX_FILE_BYTES } from './file-format.ts';
+import { FILE_RIGHTS, receiveFile, type SentFile } from './files.ts';
 import { hashKey } from './keys.ts';
 import { openApi } from './openapi.ts';
 import { cancelOrder, createOrder, readOrder, updateOrder } from './orders.ts';
@@ -57,6 +59,12 @@ export function addPublicApi(app: Hono, connectFor: (c: Context) => Connect, wit
   app.post(`${V1}/products`, (c) => reply(c, 'products', async (tx, me) => saveProducts(tx, await body(c), me.actor)));
   app.get(`${V1}/movements`, (c) => reply(c, 'view', (tx) => listMovements(tx, c.req.query())));
 
+  // Answers 200 for a refused file too: it did arrive, and people are told. Any other answer means: send it again later.
+  app.post(`${V1}/files`, (c) => reply(c, null, async (tx, me) => {
+    if (!FILE_RIGHTS.some((r) => me.rights.includes(r))) throw httpError(403, `คีย์ “${me.name}” ส่งไฟล์ไม่ได้ ต้องมีสิทธิ์ ${FILE_RIGHTS.map((r) => `“${nameOf(r)}”`).join(' หรือ ')}`);
+    return receiveFile(tx, await fileOf(c), me);
+  }));
+
   const W = `${V1}/warehouses/:warehouse`;
   app.get(`${W}/stock`, (c) => reply(c, 'view', async (tx) => listStock(tx, await warehouse(tx, c), c.req.query())));
 
@@ -78,6 +86,13 @@ export function addPublicApi(app: Hono, connectFor: (c: Context) => Connect, wit
   app.get(purchase, (c) => reply(c, 'purchases', async (tx) => showPurchase(tx, await warehouse(tx, c), code(c))));
   app.put(purchase, (c) => reply(c, 'purchases', async (tx, me) => replacePurchase(tx, await warehouse(tx, c), code(c), await body(c), me.actor)));
   app.delete(purchase, (c) => reply(c, 'purchases', async (tx, me) => withdrawPurchase(tx, await warehouse(tx, c), code(c), me.actor)));
+}
+
+/** A file as the body, its name in the address. One that is too big may come as its `size` alone, so that it is refused by name. */
+export async function fileOf(c: Context): Promise<SentFile> {
+  const length = Number(c.req.query('size') ?? c.req.header('content-length') ?? 0);
+  const bytes = length > MAX_FILE_BYTES ? new Uint8Array() : new Uint8Array(await c.req.arrayBuffer());
+  return { name: c.req.query('name'), bytes, size: Math.max(bytes.length, length || 0) };
 }
 
 type Query = Record<string, string | undefined>;
@@ -277,6 +292,24 @@ async function sendOrder(tx: Tx, warehouseId: string, input: OrderInput, actor: 
   return getOrder(tx, warehouseId, ref);
 }
 
+export type Synced = 'created' | 'updated' | 'unchanged';
+
+/** Makes the order, or makes the one there is say the same. What a file does not carry stays as people left it. */
+export async function syncOrder(tx: Tx, warehouseId: string, input: { ref: string; shipTo: ShipTo; lines: any[] }, actor: string): Promise<Synced> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('awm.pick_orders:' || $1::text, 0))", [warehouseId]);
+  const known = await findOrder(tx, warehouseId, input.ref);
+  if (known && known.status !== 'cancelled') {
+    const [now] = await viewOrders(tx, [known.id]);
+    const { name, address, phone } = input.shipTo;
+    const whole = { note: now!.note, lines: input.lines, shipTo: { name: name ?? now!.shipTo.name, address: address ?? now!.shipTo.address, phone: phone ?? now!.shipTo.phone } };
+    if (await sameOrder(tx, known.id, whole, readShipTo(whole))) return 'unchanged';
+    await replaceOrder(tx, warehouseId, input.ref, whole, actor);
+    return 'updated';
+  }
+  await sendOrder(tx, warehouseId, input, actor);
+  return 'created';
+}
+
 async function replaceOrder(tx: Tx, warehouseId: string, ref: string, input: OrderInput, actor: string) {
   const order = await requireOrder(tx, warehouseId, ref);
   const to = readShipTo(input);
@@ -334,6 +367,21 @@ async function sendPurchase(tx: Tx, warehouseId: string, input: PurchaseInput, a
   else if (known.status === 'cancelled') throw httpError(409, `${known.code} ถูกยกเลิกไปแล้ว ถ้าต้องการสั่งจริงให้ส่งด้วยเลขใหม่`);
   else if (!(await samePurchase(tx, warehouseId, known.id, input))) throw httpError(409, `มีใบสั่งซื้อ ${known.code} อยู่แล้ว แต่เนื้อหาไม่ตรงกัน ใช้ PUT ถ้าต้องการแก้`);
   return showPurchase(tx, warehouseId, code);
+}
+
+/** The same for a purchase order: whether it needs QC, and its note, are the warehouse's own. */
+export async function syncPurchase(tx: Tx, warehouseId: string, input: { code: string; supplier: string | null; expectedDate: string | null; lines: any[] }, actor: string): Promise<Synced> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('awm.purchase_orders:' || $1::text, 0))", [warehouseId]);
+  const known = await findPurchase(tx, warehouseId, input.code);
+  if (known && known.status !== 'cancelled') {
+    const now = await getPurchase(tx, warehouseId, known.id);
+    const whole = { code: known.code, supplier: input.supplier ?? now.supplier, expectedDate: input.expectedDate ?? now.expectedDate, inspect: now.inspect, note: now.note, lines: input.lines };
+    if (await samePurchase(tx, warehouseId, known.id, whole)) return 'unchanged';
+    await replacePurchase(tx, warehouseId, known.code, whole, actor);
+    return 'updated';
+  }
+  await sendPurchase(tx, warehouseId, input, actor);
+  return 'created';
 }
 
 async function replacePurchase(tx: Tx, warehouseId: string, code: string, given: PurchaseInput, actor: string) {

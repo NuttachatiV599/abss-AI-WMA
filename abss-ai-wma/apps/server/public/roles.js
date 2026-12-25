@@ -49,8 +49,10 @@ export const RIGHTS = [
     `DELETE ${W}/layout/draft`, `POST ${W}/layout/publish`, `POST ${W}/zones`, 'POST /api/capacity', 'GET /api/locations/:id/edit',
     'PATCH /api/locations/:id', 'POST /api/locations/:id/split', 'POST /api/locations/:id/restore', 'POST /api/locations/merge'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'history', role: 'manager', name: 'ดูประวัติการแก้ไข', what: 'ใครทำอะไร เมื่อไร และดาวน์โหลดเป็น Excel', api: ['GET /api/history', 'GET /api/history/event'] },
-  { group: 'ตั้งค่าและตรวจสอบ', id: 'people', role: 'admin', locked: true, name: 'จัดการผู้ใช้และสิทธิ์', what: 'รวมถึงคีย์ของระบบภายนอก เฉพาะผู้ดูแลระบบ', api: [
-    'GET /api/members', 'PUT /api/members', 'DELETE /api/members/:userId', 'GET /api/keys', 'POST /api/keys', 'DELETE /api/keys/:id'] },
+  { group: 'ตั้งค่าและตรวจสอบ', id: 'files', role: 'manager', name: 'ดูไฟล์ที่ส่งเข้ามา', what: 'กระดิ่งแจ้งเตือนไฟล์ที่ไม่รับ และส่งไฟล์เอง', api: [
+    'GET /api/files', 'POST /api/files', 'GET /api/files/:id', 'GET /api/notifications', 'POST /api/notifications/seen', 'GET /api/file-settings'] },
+  { group: 'ตั้งค่าและตรวจสอบ', id: 'people', role: 'admin', locked: true, name: 'จัดการผู้ใช้และสิทธิ์', what: 'รวมถึงคีย์ของระบบภายนอกและรูปแบบไฟล์ เฉพาะผู้ดูแลระบบ', api: [
+    'GET /api/members', 'PUT /api/members', 'DELETE /api/members/:userId', 'GET /api/keys', 'POST /api/keys', 'DELETE /api/keys/:id', 'GET /api/file-settings', 'PUT /api/file-settings'] },
 ];
 
 /** The rights a key of an outside system can have (src/public-api.ts, and a CHECK in the database). */

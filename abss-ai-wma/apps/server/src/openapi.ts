@@ -23,12 +23,13 @@ const ERRORS: Record<number, string> = {
   400: 'ข้อมูลที่ส่งมาไม่ถูกต้อง', 401: 'ไม่มีคีย์ คีย์ผิด หรือถูกยกเลิกแล้ว', 403: 'คีย์ไม่มีสิทธิ์นี้', 404: 'ไม่พบคลังหรือเอกสารนี้',
   409: 'ขัดกับสิ่งที่มีอยู่ในคลังตอนนี้ error บอกว่าอะไร', 429: 'เรียกถี่เกินไป รอตาม Retry-After',
 };
-interface Route { summary: string; description?: string; tag: string; right?: string; open?: boolean; query?: object[]; body?: object; answer: object; errors?: number[] }
+interface Route { summary: string; description?: string; tag: string; right?: string; open?: boolean; query?: object[]; body?: object; /** The body is a file, not JSON. */ file?: boolean; answer: object; errors?: number[] }
 const operation = (path: string, r: Route) => ({
   tags: [r.tag], summary: r.summary, description: [r.description, r.right && `สิทธิ์ของคีย์: ${r.right}`].filter(Boolean).join('\n\n'),
   ...(r.open ? { security: [] } : {}),
   parameters: [...[...path.matchAll(/\{(\w+)\}/g)].map((m) => PATHS[m[1]!]!), ...(r.query ?? [])],
   ...(r.body ? { requestBody: { required: true, ...json(r.body) } } : {}),
+  ...(r.file ? { requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } } } : {}),
   responses: {
     200: { description: 'สำเร็จ', ...json(r.answer) },
     ...Object.fromEntries((r.open ? [] : [401, ...(r.right ? [403] : []), ...(r.errors ?? []), 429]).sort().map((s) => [s, { description: ERRORS[s], ...json(ref('Error')) }])),
@@ -59,6 +60,14 @@ const ROUTES: Record<string, Record<string, Route>> = {
     description: 'เก็บค่า next ไว้ แล้วส่งเป็น after ในครั้งถัดไป จะได้เฉพาะรายการใหม่ ไม่ซ้ำและไม่ตกหล่น รายการออกช้ากว่าจริง 2 นาที',
     query: [query('since', 'เริ่มจากวันนี้ (เวลาไทย) ใช้ครั้งแรกครั้งเดียว', '2027-01-31'), query('after', 'ค่า next จากครั้งก่อน'), LIMIT(1000)],
     answer: obj({ movements: list(ref('Movement')), next: orNull(str('เก็บไว้ใช้เป็น after ครั้งหน้า')), more: flag('ยังมีต่อ เรียกอีกครั้งได้เลย') }), errors: [400] } },
+  '/api/v1/files': { post: { tag: 'ไฟล์', right: 'products, orders หรือ purchases ตามชนิดของไฟล์', summary: 'ส่งไฟล์ข้อความจาก ERP ตามรูปแบบที่ตั้งไว้ในหน้า “รับไฟล์อัตโนมัติ”', file: true,
+    description: 'body คือเนื้อไฟล์ รับทั้งไฟล์หรือไม่รับเลย ไฟล์ที่ไม่ตรงรูปแบบก็ตอบ 200 โดย status เป็น rejected พร้อมเหตุผล ไฟล์เดิมที่รับแล้วส่งซ้ำได้ ไม่ทำซ้ำ ถ้าได้คำตอบอื่นที่ไม่ใช่ 200 ให้เก็บไฟล์ไว้ส่งใหม่',
+    query: [{ ...query('name', 'ชื่อไฟล์รวมนามสกุล', 'PO_20270131.csv'), required: true }, query('size', 'ขนาดไฟล์ (byte) ใช้เมื่อไฟล์ใหญ่เกิน 2 MB และไม่ส่งเนื้อไฟล์มา')],
+    answer: obj({
+      id: str(''), status: { type: 'string', enum: ['accepted', 'rejected'], description: 'accepted รับแล้ว, rejected ไม่รับและไม่ได้บันทึกอะไร' }, repeated: flag('ไฟล์นี้รับไปแล้วก่อนหน้านี้'),
+      name: str(''), kind: orNull(str('products, purchases หรือ orders')), created: num('เพิ่มใหม่กี่รายการหรือกี่ใบ'), updated: num('แก้'), unchanged: num('เหมือนเดิม'),
+      problemCount: num('ผิดกี่จุด'), problems: list(obj({ row: orNull(num('แถวในไฟล์ ว่าง = ทั้งไฟล์')), text: str('') }), 'ไม่เกิน 100 จุดแรก'),
+    }), errors: [400] } },
   [`${W}/orders`]: {
     get: { tag: 'ใบเบิก', right: ORDERS, summary: 'ใบเบิกและสถานะ', query: [query('since', 'สร้างตั้งแต่วันนี้ (เวลาไทย) ไม่ใส่ = 7 วันล่าสุด', '2027-01-31'), LIMIT(200), AFTER],
       answer: obj({ orders: list(ref('Order')), next }), errors: [400, 404] },

@@ -67,7 +67,7 @@ test('every route but health and the description wants a key, and its right', as
     const at = path.replace('/api/v1', '').replace(/:\w+/g, (p) => names[p]);
     const free = /\/(health|openapi\.json)$/.test(at);
     for (const wrong of [null, 'awm_short', `awm_${'x'.repeat(43)}`]) assert.equal((await callWithKey(wrong, method, at, method === 'GET' ? undefined : {})).status, free ? 200 : 401, route);
-    const writes = /orders|purchases/.test(at) || route === 'POST /api/v1/products';
+    const writes = /orders|purchases/.test(at) || /^POST \/api\/v1\/(products|files)$/.test(route);
     assert.equal((await callWithKey(none.key, method, at, method === 'GET' ? undefined : {})).status === 403, writes, route);
   }
 });

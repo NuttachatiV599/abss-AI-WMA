@@ -1,0 +1,25 @@
+/* Files that came in, what they must look like, and setting up the sender. Colours come from style.css. */
+#came, #formats, #install { max-width: 1180px; margin-bottom: 28px; }
+#formats > h2 { margin: 0; font-size: 18px; } #formats > p { margin: 2px 0 12px; }
+.only { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; } .only input { width: 18px; height: 18px; }
+.table-wrap th, .table-wrap td { padding: 9px 12px; vertical-align: top; } .table-wrap tr:last-child td { border-bottom: 0; }
+.table-wrap td:first-child { overflow-wrap: anywhere; min-width: 180px; } td .link { font: 600 14px/1.4 inherit; font-family: inherit; text-align: left; white-space: normal; min-height: 0; }
+tr.unseen td:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #d92d20; vertical-align: 1px; }
+.chip.in { background: #e3f5e9; color: #0f7a37; } .chip.out { background: #fbe9e7; color: var(--danger); } td .chip { margin-left: 0; vertical-align: 0; }
+
+.format h3 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--ink); font-weight: 600; }
+.format .pattern { font: 600 15px/1.6 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.format ul { list-style: none; margin: 10px 0 0; padding: 0; } .format li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.format code, #install code, #install pre { font: 13px/1.6 ui-monospace, Menlo, monospace; }
+.format.off { opacity: .65; }
+#install ol { margin: 10px 0; padding-left: 22px; } #install li { padding: 4px 0; }
+#install pre { margin: 6px 0; padding: 10px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+
+.columns-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; } .columns-form > span { color: var(--ink); }
+textarea { font: 13px/1.6 ui-monospace, Menlo, monospace; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.problems { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; } .problems td, .problems th { padding: 7px 12px; } .problems td { overflow-wrap: anywhere; }
+.check { display: flex !important; align-items: center; gap: 8px; color: var(--ink) !important; } .check input { width: 18px; height: 18px; }
+@media (max-width: 700px) {
+  .table-wrap thead { display: none; } .table-wrap tr { display: grid; padding: 10px 12px; border-bottom: 1px solid var(--line); } .table-wrap td { padding: 2px 0; border: 0; }
+  .page-actions button, .format button { min-height: 44px; }
+}

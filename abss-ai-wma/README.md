@@ -187,6 +187,15 @@ What the app does today:
   The recipient sent with an order is there when it is packed. The page shows every route from `/api/v1/openapi.json`, and says whether Cloudflare Access lets outside systems through yet:
   that takes an Access application for `<host>/api/v1` and `<host>/api/v1/*` with a Bypass policy. 120 calls a minute per address (`ratelimits` in `wrangler.jsonc`).
 
+- **Files from a shared folder** (`/files.html`, หัวหน้าคลัง and up; `src/files.ts`, `src/file-format.ts`): for an ERP that writes files instead of calling an API, SAP above all. The Worker cannot reach a
+  customer's network, so a small PowerShell program there (`public/awm-files.ps1`, a scheduled task, nothing to install) looks in the folder every minute and sends each file to `POST /api/v1/files` with a key. It
+  calls nothing while the folder is empty. A file is products, purchase orders or pick orders by how its name starts. Its extension, separator, encoding, headings and every row must be as set on the page
+  (an admin changes that; it starts from SAP's field names), or **all of it is refused**, with the row and reason of each problem. Taken in, it makes documents or brings open ones up to date; notes, QC and whatever else
+  people added stay. The same file twice does nothing. Material numbers lose SAP's padding zeros, plants (`WERKS`) are matched to warehouses, and SAP's item numbers are allowed but not kept.
+  At most 2 MB, 5,000 rows and 200 documents a file. The file itself is not stored: it ends up in `AWM-done` or `AWM-error` in its own folder.
+- **The bell** (`public/bell.js`, top right on every page): refused files this person has not looked at, with the number in red. Opening one takes it off for them, not for others; one that is sent again and
+  taken in leaves by itself. It asks every 2 minutes, only while someone is using the page, so that an open screen does not keep the database awake.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -240,6 +249,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
 | `db/migrations/020_member_rights.sql` | What one person has more or less than their role (`memberships.allow`, `deny`) |
 | `db/migrations/021_api_keys.sql`, `apps/server/src/keys.ts`, `public-api.ts`, `openapi.ts`, `public/connect.*` | Outside systems: their keys, `/api/v1`, its description and its page. A new route goes in `openapi.ts` (a test checks) |
+| `db/migrations/022_files.sql`, `apps/server/src/files.ts`, `file-format.ts`, `public/files.*`, `public/bell.js`, `public/awm-files.ps1` | Files from a shared folder, the bell, and the program at the customer's side. The `.ps1` keeps its BOM: Windows PowerShell 5.1 needs it to read Thai (a test checks) |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
@@ -354,9 +364,12 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | POST | `/api/warehouses/:id/layout/publish` | Publish the reviewed revision, regenerating cells in one transaction |
 | POST | `/api/warehouses/:id/zones` | Add a zone |
 | GET · POST · DELETE | `/api/keys` · `/api/keys/:id` | Keys of outside systems (admin): `{ name, rights }`, answers the key once; revoke one |
+| GET · POST | `/api/files` · `/api/files/:id` | Files that came in, one with its problems; send one by hand (`?name=`, the file as body) |
+| GET · POST | `/api/notifications` · `/api/notifications/seen` | Refused files this person has not looked at; `{ ids }`: now they have |
+| GET · PUT | `/api/file-settings` | What files must look like (admin changes it): `{ formats, plants, warehouse }` |
 
 `/api/v1` is for outside systems and is described in `src/openapi.ts`. The routes above belong to the pages and change with them.
 
 ## Not built yet
 
-Telling outside systems by webhook when something happens (they ask), ready-made connectors for a named ERP or shop, carrier APIs, noting that a shipment was delivered, sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Telling outside systems by webhook when something happens (they ask), files back to an ERP (its item numbers are not kept), noticing that the file sender at a customer has stopped, ready-made connectors for a named ERP or shop, carrier APIs, noting that a shipment was delivered, sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
