@@ -1,0 +1,29 @@
+/* Shipping labels and delivery notes on paper. The A4 sheet and what is hidden when printing come from backup.css. */
+.print-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; } .print-tools label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.print-tools select { width: auto; min-height: 38px; } .print-tools button, .print-tools a { padding: 8px 20px; } .print-tools p { margin: 0; flex: 1 1 260px; }
+
+/* a page of labels: one of 100 x 150 mm, or four on an A4 cut in quarters */
+.label-page { background: #fff; box-shadow: 0 1px 5px rgba(29, 36, 51, .2); }
+.label-page.roll { width: 100mm; height: 150mm; }
+.label-page.a4 { width: 210mm; height: 297mm; display: grid; grid-template: repeat(2, 148.5mm) / repeat(2, 105mm); }
+.a4 .ship-label { outline: .15mm dashed #aab1bf; padding: 7mm; }
+.ship-label { display: flex; flex-direction: column; gap: 2.5mm; height: 100%; min-height: 0; padding: 5mm; overflow: hidden; color: #000; font-size: 9pt; line-height: 1.35; overflow-wrap: anywhere; }
+.ship-label small { font-size: 8pt; } .ship-label p, .ship-label h2, .ship-label ul { margin: 0; }
+.ship-label .from { max-height: 14mm; overflow: hidden; padding-top: 1mm; margin-top: -1mm; } /* room for Thai tone marks above the line */
+.ship-label .to { flex: 1; min-height: 0; overflow: hidden; padding: 2.5mm 0; border: solid #000; border-width: .5mm 0; }
+.ship-label .to h2 { line-height: 1.25; margin-bottom: 1mm; } .ship-label .phone { font-size: 14pt; font-weight: 600; }
+.ship-label ul { list-style: none; padding: 0; } .ship-label li { display: flex; justify-content: space-between; gap: 3mm; }
+.ship-label li span { padding-top: .8mm; margin-top: -.8mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ship-label li b { white-space: nowrap; }
+.ship-label .foot { display: flex; align-items: center; gap: 3mm; border-top: .5mm solid #000; padding-top: 1mm; } .ship-label .foot > div { flex: 1; min-width: 0; text-align: right; }
+.ship-label .qr { flex: none; } .ship-label .count { font-size: 34pt; font-weight: 600; line-height: 1.1; } .ship-label .count span { font-size: 18pt; }
+.ship-label .carrier { font-weight: 600; font-size: 10pt; line-height: 1.2; }
+
+.note .parties { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8mm; margin-bottom: 4mm; } .note .parties b { font-size: 12pt; } .note small { display: block; color: #444; }
+.note .parties p, .note header p { overflow-wrap: anywhere; } .note header > div { min-width: 0; }
+.note .total { margin-top: 3mm; } .note .line { width: 30mm; }
+.note .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin-top: 18mm; text-align: center; break-inside: avoid; } .note .signs > div > .line { width: 100%; } .note .signs .line.brief { width: 15mm; }
+
+@media print {
+  .print-tools { display: none !important; }
+  .label-page { box-shadow: none; break-after: page; break-inside: avoid; } .label-page:last-child { break-after: auto; }
+}

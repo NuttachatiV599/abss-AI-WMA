@@ -51,7 +51,7 @@ function render() {
     <td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
     <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span>${o.roundNo ? `<div class="muted small">ROUND-${o.roundNo}</div>` : ''}${o.restNo ? `<div class="small warned">ไม่ครบ ที่ขาดอยู่ใน PICK-${o.restNo}</div>` : ''}</td>
     <td>${esc(o.closedBy)}<div class="muted small">${when(o.closedAt)}</div></td>
-    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button>` : ''}</td></tr>`).join('')}</tbody>`;
+    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button> <a class="button ghost" href="${pageUrl('/shipping.html', state.warehouse)}#pack=${o.id}">แพ็ก / ส่ง</a>` : ''}</td></tr>`).join('')}</tbody>`;
 }
 
 async function reload(done = '') {

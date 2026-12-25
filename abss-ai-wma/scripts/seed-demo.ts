@@ -114,6 +114,8 @@ insert('products', { id: oilId, sku: 'OIL-1L', name: 'น้ำมันพื�
 insert('product_uoms', { product_id: oilId, uom: 'CASE', factor_to_base: 12 });
 insert('product_uoms', { product_id: oilId, uom: 'PALLET', factor_to_base: 480 });
 
+for (const name of ['Blue & White Logistics', 'สยาม นิปปอน แลบบอราทอรี่']) insert('carriers', { name });
+
 // Opening stock, posted through the same function the app uses.
 const receive = (sku: string, qty: number, uom: string, code: string, lot: string, expiry: string) =>
   emit(`SELECT post_stock_movement(${quote(warehouseId)}, 'receive', (SELECT id FROM products WHERE sku = ${quote(sku)}), ${qty}, ${quote(uom)},

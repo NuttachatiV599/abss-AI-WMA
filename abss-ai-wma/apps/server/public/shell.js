@@ -16,6 +16,7 @@ const NAV = [
     { id: 'purchases', href: '/purchases.html', label: 'ใบสั่งซื้อ / รับเข้า', role: 'operator', icon: '<path d="M2.5 6.5h11v10h-11zM13.5 10h4l4 3.5v3h-8z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>' },
     { id: 'quality', href: '/quality.html', label: 'ตรวจ QC', role: 'operator', icon: '<circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3M8 11.2l2.2 2.2 3.8-4.2"/>' },
     { id: 'orders', href: '/orders.html', label: 'ใบเบิก', role: 'operator', icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h4"/>' },
+    { id: 'shipping', href: '/shipping.html', label: 'แพ็ก / จัดส่ง', role: 'operator', icon: '<path d="M3.5 8 12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8 12 12l8.5-4M12 12v8.5M7.7 6l8.5 4v3.5"/>' },
     { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
     { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', role: 'operator', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
     { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', role: 'operator', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },

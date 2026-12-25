@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · ป้ายจัดส่ง</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/backup.css">
+  <link rel="stylesheet" href="/shipping-print.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>ป้ายจัดส่ง</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="page">
+    <p id="msg" class="msg" role="status"></p>
+    <div class="print-tools">
+      <label hidden>กระดาษ <select id="paper"><option value="a4">A4 (4 ป้ายต่อแผ่น)</option><option value="roll">เครื่องพิมพ์ฉลาก 100 × 150 มม.</option></select></label>
+      <button type="button" id="print" disabled>พิมพ์</button>
+      <a class="button ghost" id="back" href="/shipping.html">กลับ</a>
+      <p id="hint" class="muted"></p>
+    </div>
+    <div id="sheets" class="sheets" aria-label="ตัวอย่างก่อนพิมพ์"></div>
+  </main>
+
+  <script type="module" src="/shipping-print.js"></script>
+</body>
+</html>
