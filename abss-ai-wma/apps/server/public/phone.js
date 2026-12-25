@@ -8,9 +8,9 @@ import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
 import { openPage } from './shell.js';
 import { checkScan, forgetTicks, pickAmount, restoreTicks, saveTicks } from './walk.js';
-import { pageUrl } from './warehouses.js';
+import { pageUrl, sameSite } from './warehouses.js';
 
-const state = { warehouse: null, products: [], tab: 'find', busy: false, operator: false };
+const state = { warehouse: null, neighbours: [], products: [], tab: 'find', busy: false, operator: false };
 const atDesk = matchMedia('(pointer: fine)');
 const SUGGESTIONS = 8;
 const REASON = { expired: 'หมดอายุแล้ว', closed: 'ช่องปิดอยู่' };
@@ -103,12 +103,15 @@ async function onFind(found, code) {
 }
 
 async function showProduct(product) {
-  const rows = (await api(url(`search?q=${encodeURIComponent(product.sku)}`))).filter((r) => r.sku === product.sku);
+  const sku = encodeURIComponent(product.sku);
+  const [found, elsewhere] = await Promise.all([api(url(`search?q=${sku}`)), state.neighbours.length ? api(url(`elsewhere?sku=${sku}`)) : []]);
+  const rows = found.filter((r) => r.sku === product.sku);
   const total = rows.reduce((sum, r) => sum + r.qty, 0);
   $('#tab-find').innerHTML = `
     <h2 class="mono">${esc(product.sku)}</h2><p class="muted">${esc(product.name)}</p>
-    <p>${rows.length ? `<b>${fmt(total)} ${esc(product.base_uom)}</b> ใน ${new Set(rows.map((r) => r.code)).size} ช่อง` : 'ไม่มีสต็อกในคลังนี้'}</p>
+    <p>${rows.length ? `<b>${fmt(total)} ${esc(product.base_uom)}</b> ใน ${new Set(rows.map((r) => r.code)).size} ช่อง` : 'ไม่มีสต็อกในคลังนี้'}${elsewhere.length ? ` · คลังอื่นในไซต์อีก ${fmt(elsewhere.reduce((sum, w) => sum + w.qty, 0))} ${esc(product.base_uom)}` : ''}</p>
     <div class="taps">${rows.map(cellTap).join('')}</div>
+    ${elsewhere.length ? `<h3>คลังอื่นในไซต์</h3><div class="taps">${elsewhere.map((w) => `<a class="tap" href="${pageUrl('/phone.html', w)}&q=${sku}"><span><b class="mono">${esc(w.code)}</b><small>${esc(w.name)}</small></span><span class="num">${fmt(w.qty)} ${esc(w.uom)}</span></a>`).join('')}</div>` : ''}
     <div class="actions need-operator"><button type="button" data-receive="${esc(product.sku)}">รับเข้า</button>${rows.length ? `<button type="button" data-pick="${esc(product.sku)}">เบิกตาม FIFO</button>` : ''}</div>`;
 }
 
@@ -470,6 +473,7 @@ const page = await openPage('phone');
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า เพิ่มคลังในหน้าคลังสินค้าก่อน');
 else if (page) {
   state.warehouse = page.warehouse;
+  state.neighbours = sameSite(page.warehouses, page.warehouse);
   state.operator = document.body.classList.contains('can-operate');
   $('#tab-find').innerHTML = '<h2>ค้นหาของในคลัง</h2><p class="muted">สแกนบาร์โค้ดสินค้าหรือป้ายช่อง หรือพิมพ์ด้านบน</p>';
   await work(async () => { state.products = await api('/api/products'); });
@@ -477,5 +481,7 @@ else if (page) {
   const order = new URLSearchParams(location.search).get('order');
   openTab(location.hash.slice(1));
   if (state.tab === 'pick') work(() => (order ? openOrder(order) : openList()));
+  const q = new URLSearchParams(location.search).get('q');
+  if (q && state.tab === 'find') onCode(q);
   window.addEventListener('hashchange', () => openTab(location.hash.slice(1)));
 }

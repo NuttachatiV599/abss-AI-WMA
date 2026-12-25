@@ -10,11 +10,11 @@ import { editsHtml, openCellEditor } from './cell-editor.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
 import { gate, markCurrent, openPage } from './shell.js';
-import { openForm, pageUrl } from './warehouses.js';
+import { openForm, pageUrl, sameSite } from './warehouses.js';
 
 const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f, moveFirst: 0x8b3fd9 };
 // moveFirst: the cells standing in front of what is wanted
-const state = { warehouse: null, scene: null, cells: new Map(), matches: null, moveFirst: new Set(), selected: null, products: [] };
+const state = { warehouse: null, neighbours: [], scene: null, cells: new Map(), matches: null, moveFirst: new Set(), selected: null, products: [] };
 
 // ───────────────────────── three.js stage ─────────────────────────
 const stage = $('#stage');
@@ -206,11 +206,14 @@ $('#search').addEventListener('submit', async (e) => {
   const q = $('#q').value.trim();
   if (!q) return clearSearch();
   if (!plan) unmark(); // a pick order's cells make way for what is searched
-  const rows = await api(`/api/warehouses/${state.warehouse.id}/search?q=${encodeURIComponent(q)}`);
+  const ask = (what) => api(`/api/warehouses/${state.warehouse.id}/${what}?q=${encodeURIComponent(q)}`);
+  const [rows, elsewhere] = await Promise.all([ask('search'), state.neighbours.length ? ask('elsewhere') : []]);
   state.matches = new Set(rows.map((r) => r.location_id));
   state.moveFirst = new Set();
   const qty = rows.reduce((s, r) => s + (r.qty ?? 0), 0);
-  $('#hits').textContent = rows.length ? `พบ ${state.matches.size} ช่อง${qty ? ` · รวม ${fmt(qty)} หน่วย` : ''}` : 'ไม่พบ';
+  const here = rows.length ? `พบ ${state.matches.size} ช่อง${qty ? ` · รวม ${fmt(qty)} หน่วย` : ''}` : elsewhere.length ? 'ไม่พบในคลังนี้' : 'ไม่พบ';
+  $('#hits').innerHTML = `${here}${elsewhere.length ? ` · คลังอื่นในไซต์: ${elsewhere.map((w) =>
+    `<a href="${pageUrl('/', w)}&q=${encodeURIComponent(q)}" title="${esc(w.name)}">${esc(w.code)} ${fmt(w.cells)} ช่อง${w.qty ? ` ${fmt(w.qty)} ${esc(w.uom)}` : ''}</a>`).join(', ')}` : ''}`;
   $('#clear').hidden = false;
   applyHighlight();
   if (state.matches.size === 1) select([...state.matches][0]);
@@ -307,7 +310,7 @@ async function select(id) {
     </div>
     <p class="msg" id="detail-msg" role="status"></p>
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
-      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
+      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}${h.other_warehouse ? `<div class="muted small">${h.direction === 'in' ? 'จาก' : 'ไป'} ${esc(h.other_warehouse)} ${esc(h.other_code)}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
     </tbody></table>` : ''}
     ${editsHtml(d.edits)}`;
 
@@ -370,8 +373,31 @@ function syncMoveFields({ keepUnit = false } = {}) {
   hint.textContent = planner() ? 'เว้นว่าง: ระบบเลือกช่องที่รับเข้าก่อนให้ (FIFO)' : 'เลือกช่องเอง ไม่ได้เรียงตาม FIFO';
   $('#putaway-hint').hidden = type !== 'receive';
   moveForm.fromCode.required = moveForm.toCode.required = type === 'transfer';
+  moveForm.querySelector('[data-for="warehouse"]').hidden = type !== 'transfer' || state.neighbours.length === 0;
+  offerCells();
   submitLabel();
   showSource();
+}
+
+/** The other warehouse a transfer goes to, or undefined. */
+const destination = () => (moveForm.type.value === 'transfer' ? state.neighbours.find((w) => w.id === moveForm.toWarehouseId.value) : undefined);
+// Its cells are not on this 3D floor, so the Location box lists the ones with room, empty ones first.
+let offered;
+async function offerCells() {
+  const to = destination();
+  if (to?.id === offered) return;
+  offered = to?.id;
+  const [list, hint] = [$('#to-cells'), $('#to-hint')];
+  list.innerHTML = '';
+  hint.hidden = !to;
+  if (!to) return;
+  hint.textContent = `กำลังดูช่องว่างใน ${to.code}`;
+  const scene = await api(`/api/warehouses/${to.id}/scene`).catch(() => null);
+  if (offered !== to.id) return; // another warehouse was chosen meanwhile
+  const free = (scene?.locations ?? []).filter((l) => l.status === 'active' && ['empty', 'partial'].includes(l.occupancy))
+    .sort((a, b) => (b.occupancy === 'empty') - (a.occupancy === 'empty'));
+  list.innerHTML = free.map((l) => `<option value="${esc(l.code)}">${l.occupancy === 'empty' ? 'ว่าง' : 'มีของบางส่วน'}</option>`).join('');
+  hint.textContent = !scene ? `ดูช่องใน ${to.code} ไม่ได้ พิมพ์รหัสช่องเองได้` : free.length ? `${to.code} มี ${fmt(free.length)} ช่องที่ยังมีที่ เลือกจากรายการหรือพิมพ์รหัส` : `${to.code} ไม่มีช่องที่ยังมีที่`;
 }
 
 // A transfer shows what is in the source cell; a click fills in the product and its Lot.
@@ -632,7 +658,7 @@ function openMove(type, loc) {
   moveForm.type.value = type;
   if (type === 'receive') moveForm.toCode.value = loc.code;
   else moveForm.fromCode.value = loc.code;
-  if (type === 'transfer') moveForm.toCode.value = '';
+  if (type === 'transfer') { moveForm.toCode.value = ''; moveForm.toWarehouseId.value = state.warehouse.id; }
   const first = loc.stock?.[0];
   // an empty cell suggests a product that is counted in the cell's own capacity unit (cans for a can stack)
   const fits = state.products.find((p) => p.base_uom === loc.capacity_uom || p.uoms.includes(loc.capacity_uom));
@@ -650,7 +676,7 @@ moveForm.addEventListener('submit', async (e) => {
   const msg = $('#move-msg');
   const button = moveForm.querySelector('button[type="submit"]');
   button.disabled = true;
-  const p = planner();
+  const p = planner(), to = destination();
   if (p) {
     try {
       msg.textContent = '';
@@ -671,16 +697,17 @@ moveForm.addEventListener('submit', async (e) => {
   try {
     const saved = await api('/api/movements', { method: 'POST', body: JSON.stringify({
       warehouseId: state.warehouse.id, type: f.type, sku: f.sku, qty: Number(f.qty), uom: f.uom,
-      fromCode: f.type === 'receive' ? undefined : f.fromCode, toCode: f.type === 'pick' ? undefined : f.toCode,
+      fromCode: f.type === 'receive' ? undefined : f.fromCode, toCode: f.type === 'pick' ? undefined : f.toCode, toWarehouseId: to?.id,
       lotNo: f.lotNo, expiryDate: f.type === 'receive' ? f.expiryDate : undefined, refDoc: f.refDoc,
     }) });
     msg.className = 'msg ok';
     msg.textContent = f.type === 'transfer'
-      ? `โอนแล้ว: ${f.sku} ${f.qty} ${f.uom}${saved.lotNo ? ` Lot ${saved.lotNo}` : ''} จาก ${saved.fromCode} ไป ${saved.toCode}`
+      ? `โอนแล้ว: ${f.sku} ${f.qty} ${f.uom}${saved.lotNo ? ` Lot ${saved.lotNo}` : ''} จาก ${saved.fromCode} ไป ${saved.toWarehouse ? `คลัง ${saved.toWarehouse} ช่อง ` : ''}${saved.toCode}`
       : `บันทึกแล้ว: ${f.sku} ${f.qty} ${f.uom}`;
     await reload();
     showSource({ fresh: true });
-    const code = (f.type === 'pick' ? f.fromCode : f.toCode).trim().toUpperCase();
+    if (to) { offered = undefined; offerCells(); } // one of its cells is fuller now
+    const code = (f.type === 'pick' || to ? f.fromCode : f.toCode).trim().toUpperCase();
     const target = [...state.cells.values()].find((c) => c.loc.code === code);
     if (target) state.selected = target.loc.id;
     applyHighlight();
@@ -743,6 +770,8 @@ async function boot() {
     $('#empty button').addEventListener('click', () => openForm());
     return;
   }
+  state.neighbours = sameSite(page.warehouses, state.warehouse);
+  moveForm.toWarehouseId.innerHTML = [state.warehouse, ...state.neighbours].map((w, i) => `<option value="${w.id}">${esc(w.code)} · ${esc(w.name)}${i === 0 ? ' (คลังนี้)' : ''}</option>`).join('');
   moveForm.sku.innerHTML = state.products.map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(p.name)}</option>`).join('');
   $('#no-products').hidden = state.products.length > 0;
   syncMoveFields();

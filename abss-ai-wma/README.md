@@ -113,6 +113,11 @@ What the app does today:
   opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
 
+- **Sites: several warehouses of one customer at one place** (`src/sites.ts`): every warehouse keeps its own floor plan, cells, orders and counts, and may belong to a site,
+  chosen in its form or when its plan is imported (**+ ไซต์ใหม่** makes one). The warehouse page and the switcher group by site. A search on the 3D page, or a product on the
+  phone, says which other warehouses of the site have it and leads there. **โอนย้าย** has **ไปคลัง**: goods go straight to a cell in another warehouse of the same site, in one
+  step and one ledger row, with their Lot and dates; the box lists cells with room. Between sites, or without one, it is refused: goods on the road would be in no warehouse.
+
 - **A warehouse from a floor plan** (**นำเข้าผังจากไฟล์** on the same page, หัวหน้าคลัง and up; `src/plan-file.ts`): one JSON file with the floor, zones, templates and
   rack positions becomes a warehouse with a draft, opened in the Layout Editor to be checked and published there. Until something is published, a corrected
   file with the same warehouse code replaces the draft. A template the company already has must match the file. Customers' files stay out of this repo.
@@ -185,7 +190,8 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
 | `packages/location-core/src/site.ts`, `apps/server/src/site-edits.ts`, `public/cell-editor.js` | Resizing, splitting and merging cells on site, with their history |
 | `packages/location-core/src/capacity.ts`, `apps/server/src/capacity.ts`, `public/capacity.js`, `db/migrations/012_stack_layers.sql` | How many of a product fit in a cell, by size, stacking limit and weight; what a cell still takes |
-| `apps/server/src/transfer.ts` | Transfers between two cells: which Lot |
+| `apps/server/src/transfer.ts` | Transfers between two cells, also into another warehouse of the site: which Lot |
+| `db/migrations/015_sites.sql`, `apps/server/src/sites.ts` | Sites: grouping warehouses, searching across them |
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `apps/server/src/backup.ts`, `public/backup.*`, `public/backup-sheets.js`, `public/offline-copy.js`, `public/sw.js` | Working while the system is down: the copy on the device, the day's file, the paper. A new file the backup page imports goes in `FILES` (a test checks) |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
@@ -249,7 +255,9 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | --- | --- | --- |
 | GET · POST | `/api/warehouses` | Warehouses of the tenant; add one |
 | POST | `/api/warehouses/import` | `{ format: 'awm-plan-1', warehouse, zones, templates, areas, racks }`: a warehouse and its draft from one file, all or nothing |
-| PUT | `/api/warehouses/:id` | Change its code, name or floor size |
+| PUT | `/api/warehouses/:id` | Change its code, name, floor size or site (`siteId`, or `newSiteName`; also on POST) |
+| GET · PUT · DELETE | `/api/sites` · `/api/sites/:id` | Sites; name and address; delete one without warehouses |
+| GET | `/api/warehouses/:id/elsewhere?q=` or `?sku=` | How much the other warehouses of the site have |
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |
 | GET | `/api/locations/:id` | One cell: stock, history, profile, what to move first (`inFront`) |
@@ -262,7 +270,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET · POST | `/api/products` | The product register with stock on hand; add one |
 | PUT · DELETE | `/api/products/:id` | Replace a product; delete one that never moved |
 | POST | `/api/products/import` | `{ rows, save }`: what each row would do, or save them all or nothing |
-| POST | `/api/movements` | Receive, pick, transfer |
+| POST | `/api/movements` | Receive, pick, transfer (`toWarehouseId`: into another warehouse of the site) |
 | POST | `/api/warehouses/:id/putaway` | `{ sku, qty, uom, lotNo, expiryDate, avoid, save, plan }`: which cells to put goods in, or put them there |
 | POST | `/api/warehouses/:id/pick` | `{ sku, qty, uom, save, plan }`: which cells FIFO takes from, or take them |
 | GET | `/api/warehouses/:id/lots?sku=` | The Lots of a product that can be picked, in FIFO order |

@@ -77,7 +77,8 @@
           </div>
           <label data-for="from">จาก Location <input name="fromCode" placeholder="F1-02-03"><span id="fifo-hint" class="small" hidden></span></label>
           <div id="source" class="source" hidden></div>
-          <label data-for="to">ไป Location <input name="toCode" placeholder="F1-02-03"><span id="putaway-hint" class="small" hidden>เว้นว่าง: ระบบแนะนำช่องวางให้</span></label>
+          <label data-for="warehouse" hidden>ไปคลัง <select name="toWarehouseId"></select></label>
+          <label data-for="to">ไป Location <input name="toCode" placeholder="F1-02-03" list="to-cells"><datalist id="to-cells"></datalist><span id="to-hint" class="small" hidden></span><span id="putaway-hint" class="small" hidden>เว้นว่าง: ระบบแนะนำช่องวางให้</span></label>
           <div class="row">
             <label>Lot <input name="lotNo" placeholder="L2612-01"></label>
             <label data-for="expiry">วันหมดอายุ <input name="expiryDate" type="date"></label>
