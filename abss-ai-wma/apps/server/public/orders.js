@@ -1,13 +1,16 @@
-// Pick orders: write one with several products, see which wait, cancel, and look back at what was taken from where.
-// Picking itself happens on the 3D page (order-panel.js).
+// Pick orders: write one with several products, see which wait, cancel, and look back at what was taken from where; and
+// combine several into a pick round, split by zone. Picking itself happens on the 3D page (order-panel.js) and the phone.
 
 import { $, api, esc, factorOf, findProduct } from './common.js';
 import { lotPicker } from './lot-picker.js';
+import { settledText } from './rounds.js';
 import { openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
-const state = { warehouse: null, products: [], open: [], closed: [], free: {} };
+// `open` holds the orders that wait by themselves; those in a round are shown with the round
+const state = { warehouse: null, products: [], open: [], closed: [], rounds: [], free: {}, chosen: new Set() };
 const url = (path = '') => `/api/warehouses/${state.warehouse.id}/orders${path}`;
+const roundUrl = (path = '') => `/api/warehouses/${state.warehouse.id}/rounds${path}`;
 const qty = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 3 });
 const when = (at) => new Date(at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
 const say = (text, ok = true) => { $('#msg').className = `msg ${ok ? 'ok' : 'err'}`; $('#msg').textContent = text; };
@@ -17,7 +20,7 @@ const productOf = (sku) => state.products.find((p) => p.sku === sku);
 // ───────────────────────── the lists ─────────────────────────
 const LINES_SHOWN = 4;
 const goods = (o) => `${o.lines.slice(0, LINES_SHOWN).map((l) => `<div>${esc(l.sku)} <b>${qty(l.qty)}</b> ${esc(l.uom)}${l.lotNo ? ` <span class="muted small">Lot ${esc(l.lotNo)}</span>` : ''}</div>`).join('')}${o.lines.length > LINES_SHOWN ? `<div class="muted small">และอีก ${o.lines.length - LINES_SHOWN} รายการ</div>` : ''}`;
-const doc = (o) => `<b>PICK-${o.no}</b>${o.refDoc ? `<div>${esc(o.refDoc)}</div>` : ''}`;
+const doc = (o) => `<b>PICK-${o.no}</b>${o.refDoc ? `<div>${esc(o.refDoc)}</div>` : ''}${o.restOfNo ? `<div class="muted small">ส่วนที่ขาดของ PICK-${o.restOfNo}</div>` : ''}`;
 
 /** How much of each SKU these lines need, in base units. */
 function needs(lines) {
@@ -34,26 +37,100 @@ function render() {
   const { open, closed } = state;
   $('#open-title').textContent = open.length ? `รอหยิบ ${open.length} ใบ` : 'รอหยิบ';
   $('#none').hidden = open.length > 0;
-  $('#open').innerHTML = open.length === 0 ? '' : `<thead><tr><th>ใบเบิก</th><th>สินค้า</th><th>หมายเหตุ</th><th>สร้างโดย</th><th></th></tr></thead><tbody>${open.map((o) => {
+  $('#open').innerHTML = open.length === 0 ? '' : `<thead><tr><th class="tick"><input type="checkbox" data-all aria-label="เลือกทุกใบ"></th><th>ใบเบิก</th><th>สินค้า</th><th>หมายเหตุ</th><th>สร้างโดย</th><th></th></tr></thead><tbody>${open.map((o) => {
     const short = [...needs(o.lines)].filter(([sku, need]) => isShort(sku, need)).map(([sku]) => sku);
-    return `<tr><td class="doc">${doc(o)}</td>
+    return `<tr><td class="tick"><input type="checkbox" data-choose="${o.id}" ${state.chosen.has(o.id) ? 'checked' : ''} aria-label="เลือก PICK-${o.no}"></td><td class="doc">${doc(o)}</td>
       <td class="goods">${goods(o)}${short.length ? `<span class="chip short-chip">สต็อกไม่พอ: ${esc(short.join(', '))}</span>` : ''}</td>
       <td>${esc(o.note ?? '')}</td><td>${esc(o.createdBy)}<div class="muted small">${when(o.createdAt)}</div></td>
       <td class="do"><a class="button" href="${pickUrl(o.id)}">หยิบ</a> <button type="button" class="ghost" data-edit="${o.id}">แก้ไข</button> <button type="button" class="danger" data-cancel="${o.id}">ยกเลิก</button></td></tr>`;
   }).join('')}</tbody>`;
+  $('#rounds').innerHTML = state.rounds.map(roundCard).join('');
+  drawChosen();
   $('#closed-section').hidden = closed.length === 0;
   $('#closed').innerHTML = `<thead><tr><th>ใบเบิก</th><th>สินค้า</th><th>ผล</th><th>โดย</th><th></th></tr></thead><tbody>${closed.map((o) => `<tr>
     <td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
-    <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span></td>
+    <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span>${o.roundNo ? `<div class="muted small">ROUND-${o.roundNo}</div>` : ''}${o.restNo ? `<div class="small warned">ไม่ครบ ที่ขาดอยู่ใน PICK-${o.restNo}</div>` : ''}</td>
     <td>${esc(o.closedBy)}<div class="muted small">${when(o.closedAt)}</div></td>
     <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button>` : ''}</td></tr>`).join('')}</tbody>`;
 }
 
 async function reload(done = '') {
-  const [products, orders] = await Promise.all([api('/api/products'), api(url())]);
-  Object.assign(state, { products, ...orders });
+  const [products, orders, rounds] = await Promise.all([api('/api/products'), api(url()), api(roundUrl())]);
+  Object.assign(state, { products, ...orders, rounds, open: orders.open.filter((o) => !o.roundNo) });
+  state.chosen = new Set(state.open.map((o) => o.id).filter((id) => state.chosen.has(id)));
   render();
   say(done);
+}
+
+// ───────────────────────── pick rounds ─────────────────────────
+function drawChosen() {
+  const n = state.chosen.size;
+  $('#combine').hidden = state.open.length === 0;
+  $('#combine').disabled = n === 0;
+  $('#combine').textContent = n ? `รวมเป็นรอบหยิบ (${n} ใบ)` : 'รวมเป็นรอบหยิบ';
+  const all = document.querySelector('[data-all]');
+  if (all) { all.checked = n === state.open.length; all.indeterminate = n > 0 && !all.checked; }
+}
+
+function roundCard(r) {
+  const at = (page, zone, tab) => `${pageUrl(page, state.warehouse)}&round=${r.id}&zone=${encodeURIComponent(zone)}#${tab}`;
+  return `<article class="card round"><div class="round-head"><div><b class="code">ROUND-${r.no}</b>${r.note ? ` ${esc(r.note)}` : ''}<div class="muted small">${esc(r.createdBy)} · ${when(r.createdAt)}</div></div>
+      <button type="button" class="danger" data-cancel-round="${r.id}">ยกเลิกรอบ</button></div>
+    <div class="zones">${r.zones.map((z) => `<div class="zone ${z.left ? '' : 'done'}"><b>โซน ${esc(z.zone)}</b>
+      <div class="meter full"><i style="width:${((z.cells - z.left) / z.cells) * 100}%"></i></div>
+      <div class="small">${z.left ? `เหลือ ${z.left} จาก ${z.cells} ช่อง` : `ครบ ${z.cells} ช่อง`}</div><div class="muted small">${z.picker ? esc(z.picker) : 'ยังไม่มีคนรับ'}</div>
+      ${z.left ? `<div class="go"><a class="button" href="${at('/', z.zone, 'order')}">หยิบบน 3D</a><a class="button ghost" href="${at('/phone.html', z.zone, 'pick')}">มือถือ</a></div>` : ''}</div>`).join('')}</div>
+    <ul class="in-round">${r.orders.map((o) => `<li><b>PICK-${o.no}</b>${o.refDoc ? ` ${esc(o.refDoc)}` : ''} <span class="muted small">${o.zonesLeft.length ? `รอโซน ${esc(o.zonesLeft.join(', '))}` : 'ครบแล้ว'}</span></li>`).join('')}</ul></article>`;
+}
+
+/** What the chosen orders come to, before the goods are reserved. */
+async function openRound() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'wide';
+  let plan;
+  const ask = (more) => api(roundUrl(), { method: 'POST', body: JSON.stringify({ orderIds: plan ? plan.orders.map((o) => o.id) : [...state.chosen], ...more }) });
+  const draw = (error = '') => {
+    const note = dialog.querySelector('[name="note"]')?.value ?? '';
+    const cells = plan.zones.reduce((sum, z) => sum + z.cells, 0);
+    const short = [...new Set(plan.short.map((s) => s.no))];
+    dialog.innerHTML = `<form class="form"><h2>รวม ${plan.orders.length} ใบเป็นรอบหยิบ</h2>
+      <p>${esc(plan.orders.map((o) => `PICK-${o.no}`).join(', '))}</p>
+      ${short.length ? `<div class="short" role="alert"><b>สต็อกไม่พอ เปิดรอบไม่ได้</b><ul>${plan.short.map((s) => `<li>PICK-${s.no}: ${esc(s.sku)}${s.lotNo ? ` Lot ${esc(s.lotNo)}` : ''} มี ${qty(s.found)} จาก ${qty(s.wanted)} ${esc(s.uom)}</li>`).join('')}</ul>
+        ${short.length < plan.orders.length ? `<button type="button" class="ghost" data-drop>เอา ${esc(short.map((no) => `PICK-${no}`).join(', '))} ออกจากรอบ</button>` : ''}</div>` : ''}
+      ${plan.zones.length ? `<p>เดิน <b>${cells} ช่อง</b>${plan.visits > cells ? ` แทน ${plan.visits} ช่องถ้าหยิบทีละใบ` : ''} แบ่งเป็น ${plan.zones.length} โซน</p>
+      <div class="rows"><table><thead><tr><th>โซน</th><th class="num">ช่อง</th><th>สินค้า</th><th>ใบเบิก</th></tr></thead><tbody>${plan.zones.map((z) => `<tr><td><b>${esc(z.zone)}</b></td><td class="num">${z.cells}</td>
+        <td>${z.goods.map((g) => `<div>${esc(g.sku)} <b>${qty(g.qty)}</b> ${esc(g.uom)}</div>`).join('')}</td><td>${z.orders.map((no) => `PICK-${no}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <label>หมายเหตุ <input name="note" maxlength="200" placeholder="ไม่บังคับ เช่น รถเที่ยวบ่าย" value="${esc(note)}"></label>
+      <p class="muted">เปิดรอบแล้วของจะถูกจองไว้ให้รอบนี้ ใบเบิกในรอบแก้ไขไม่ได้จนกว่าจะหยิบครบหรือยกเลิกรอบ</p>
+      <p class="msg err" role="alert">${esc(error)}</p>
+      <div class="dialog-actions"><button type="button" class="ghost" data-close>ปิด</button><button ${short.length ? 'disabled' : ''}>เปิดรอบและจองของ</button></div></form>`;
+  };
+  plan = await ask();
+  draw();
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('click', async (e) => {
+    if ('close' in e.target.dataset) dialog.close();
+    if (!('drop' in e.target.dataset)) return;
+    const short = new Set(plan.short.map((s) => s.no));
+    for (const o of plan.orders) if (short.has(o.no)) state.chosen.delete(o.id);
+    plan.orders = plan.orders.filter((o) => !short.has(o.no));
+    render();
+    try { plan = await ask(); draw(); } catch (err) { draw(err.message); }
+  });
+  dialog.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    e.submitter && (e.submitter.disabled = true);
+    try {
+      const { no, zones } = await ask({ save: true, plan: plan.key, note: e.target.note.value });
+      dialog.close();
+      await reload(`เปิด ROUND-${no} แล้ว จองของไว้ ${zones.length} โซน`);
+    } catch (err) {
+      if (err.details?.key) plan = err.details;
+      draw(err.message);
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 // ───────────────────────── write or edit one ─────────────────────────
@@ -205,15 +282,35 @@ async function openPicked(id) {
 const attempt = (work) => work().catch((e) => say(e.message, false));
 
 document.querySelector('main').addEventListener('click', (e) => {
-  const { edit, cancel, look } = e.target.dataset;
+  const { edit, cancel, look, cancelRound } = e.target.dataset;
   if (edit) openEditor(state.open.find((o) => o.id === edit));
   if (look) attempt(() => openPicked(look));
+  if (cancelRound) {
+    const { no, zones } = state.rounds.find((r) => r.id === cancelRound);
+    const begun = zones.some((z) => z.left < z.cells);
+    if (confirm(`ยกเลิก ROUND-${no}? ใบที่ยังไม่ได้หยิบกลับไปรอหยิบ${begun ? ' ใบที่หยิบไปบางส่วนปิดเท่าที่หยิบ ส่วนที่เหลือเป็นใบใหม่' : ''}`)) attempt(async () => {
+      const done = await api(roundUrl(`/${cancelRound}`), { method: 'DELETE' });
+      await reload([`ยกเลิก ROUND-${no} แล้ว`, ...settledText({ ...done, roundClosed: false })].join(' · '));
+    });
+  }
   if (cancel) {
     const { no } = state.open.find((o) => o.id === cancel);
     if (confirm(`ยกเลิก PICK-${no}? สต็อกไม่เปลี่ยน`)) attempt(async () => { await api(url(`/${cancel}`), { method: 'DELETE' }); await reload(`ยกเลิก PICK-${no} แล้ว`); });
   }
 });
+document.querySelector('main').addEventListener('change', (e) => {
+  const { choose, all } = e.target.dataset;
+  if (choose) { if (e.target.checked) state.chosen.add(choose); else state.chosen.delete(choose); }
+  if (all !== undefined) {
+    state.chosen = new Set(e.target.checked ? state.open.map((o) => o.id) : []);
+    for (const box of document.querySelectorAll('[data-choose]')) box.checked = e.target.checked;
+  }
+  drawChosen();
+});
+$('#combine').addEventListener('click', () => attempt(openRound));
 $('#new').addEventListener('click', () => openEditor());
+// Coming back to the page shows how far the pickers are.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.rounds.length && !document.querySelector('dialog')) attempt(() => reload($('#msg').textContent)); });
 
 /** #new and #edit=<id> come from the 3D page. Used once, so a reload does not open the form again. */
 function openFromUrl() {

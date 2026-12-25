@@ -109,7 +109,7 @@ function emptySheet(copy) {
 }
 
 function ordersSheet(copy) {
-  const body = copy.orders.map((o) => `<div class="order"><h3>PICK-${o.no}${o.refDoc ? ` · ${esc(o.refDoc)}` : ''}</h3>${o.note ? `<p>${esc(o.note)}</p>` : ''}
+  const body = copy.orders.map((o) => `<div class="order"><h3>PICK-${o.no}${o.refDoc ? ` · ${esc(o.refDoc)}` : ''}</h3>${o.note ? `<p>${esc(o.note)}</p>` : ''}${o.roundNo ? `<p><b>อยู่ใน ROUND-${o.roundNo}</b> ${o.taken.length ? `หยิบไปแล้ว ${esc(o.taken.map((t) => `${t.sku} ${amount(t.qty)} ${t.uom}`).join(', '))} หยิบเพิ่มเฉพาะส่วนที่ขาด` : 'ยังไม่ได้หยิบ'}</p>` : ''}
     ${table('order-lines', [['SKU'], ['สินค้า'], ['Lot'], ['จำนวน', 'num'], ['หยิบจากช่อง', 'write'], ['ครบ', 'tick']],
       `<tbody>${o.lines.map((l) => `<tr><td class="mono">${esc(l.sku)}</td><td>${esc(l.name)}</td><td>${esc(l.lotNo || 'ตามใบสต็อก')}</td><td class="num">${amount(l.qty)} ${esc(l.uom)}</td><td class="write"></td><td class="tick"><i></i></td></tr>`).join('')}</tbody>`)}</div>`).join('');
   return sheet('ใบเบิกที่ยังไม่ได้หยิบ', copy, body || '<p>ไม่มีใบเบิกค้าง</p>');

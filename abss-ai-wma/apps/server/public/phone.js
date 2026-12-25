@@ -6,6 +6,7 @@ import { inFrontNote, movedEarlier } from './in-front.js';
 import { openAdjust } from './adjust-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
+import { askMissing, confirmWalk, loadWalk, ordersOf, pickerNote, takeZone, targetInUrl, titleOf, walkSearch, zoneButtons } from './rounds.js';
 import { openPage } from './shell.js';
 import { checkScan, forgetTicks, pickAmount, restoreTicks, saveTicks } from './walk.js';
 import { pageUrl, sameSite } from './warehouses.js';
@@ -126,7 +127,7 @@ async function showCell(id) {
     <div class="muted">กว้าง ${fmt(d.width_mm)} × ลึก ${fmt(d.depth_mm)} × สูง ${fmt(d.height_mm)} มม.</div>
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
-    ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b>${conditionChip(s.stock_status)}<small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`])}</small></div>
+    ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b>${conditionChip(s.stock_status)}<small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`, s.qty_reserved > 0 && `จองให้รอบหยิบ ${fmt(s.qty_reserved)}`])}</small></div>
       <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}<br><button type="button" class="ghost need-manager" data-adjust="${s.id}">ปรับยอด</button></div></div>`).join('') || '<p class="muted">ว่าง</p>'}
     <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" class="need-manager" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
     ${editsHtml(d.edits)}`;
@@ -272,27 +273,29 @@ function notExact(kind, { products }, code) {
   $('.phone-body').scrollTop = 0;
 }
 
-// ───────────────────────── pick orders ─────────────────────────
-let orders = [];
+// ───────────────────────── pick orders, and zones of pick rounds ─────────────────────────
+let orders = [], rounds = [];
 let walk = null; // { plan, at, cell: scanned right, goods: SKUs scanned right }
 
-function setOrderInUrl(id) {
-  const search = new URLSearchParams(location.search);
-  if (id) search.set('order', id); else search.delete('order');
-  history.replaceState(null, '', `?${search}#pick`);
-}
+const setTargetInUrl = (target) => history.replaceState(null, '', `?${walkSearch(target)}#pick`);
 async function openList() {
   walk = null;
-  setOrderInUrl(null);
-  orders = (await api(url('orders'))).open;
+  setTargetInUrl(null);
+  const [{ open }, inRounds] = await Promise.all([api(url('orders')), api(url('rounds'))]);
+  [orders, rounds] = [open.filter((o) => !o.roundNo), inRounds];
   draw();
 }
-async function openOrder(id) {
-  setOrderInUrl(id);
-  try { startWalk(await post(url(`orders/${id}/pick`), {})); } catch (e) {
+/** `target` as in rounds.js. */
+async function openWalk(target) {
+  setTargetInUrl(target);
+  let plan;
+  try { plan = await loadWalk(url, target); } catch (e) {
     if (e.status) await openList(); // closed or cancelled meanwhile
     throw e;
   }
+  if (plan.stops.length > 0 || plan.order) return startWalk(plan);
+  await openList();
+  say(`${titleOf(plan)} หยิบครบแล้ว`, true);
 }
 function startWalk(plan) {
   restoreTicks(plan);
@@ -305,34 +308,38 @@ function goTo(at) {
 }
 
 const listHtml = () => `
+  ${rounds.length ? `<h3>รอบหยิบ แยกตามโซน</h3><div class="taps">${zoneButtons(rounds, 'tap')}</div>` : ''}
   ${orders.length ? `<h3>ใบเบิกที่รอหยิบ ${orders.length} ใบ</h3><div class="taps">${orders.map((o) => `<button type="button" class="tap" data-order="${o.id}"><span><b class="mono">PICK-${o.no}</b>${o.refDoc ? ` ${esc(o.refDoc)}` : ''}
-    <small>${o.lines.length} รายการ: ${esc(o.lines.slice(0, 3).map((l) => `${l.sku} ${fmt(l.qty)} ${l.uom}`).join(', '))}${o.lines.length > 3 ? ' …' : ''}</small></span></button>`).join('')}</div>` : '<h2>ไม่มีใบเบิกที่รอหยิบ</h2>'}
+    <small>${o.lines.length} รายการ: ${esc(o.lines.slice(0, 3).map((l) => `${l.sku} ${fmt(l.qty)} ${l.uom}`).join(', '))}${o.lines.length > 3 ? ' …' : ''}</small></span></button>`).join('')}</div>` : rounds.length ? '' : '<h2>ไม่มีใบเบิกที่รอหยิบ</h2>'}
   <p class="muted">เบิกสินค้าเดียวโดยไม่ใช้ใบเบิก: สแกนสินค้าได้เลย</p>
   <a class="button ghost" href="${pageUrl('/orders.html', state.warehouse)}#new">+ สร้างใบเบิก</a>`;
 
 function walkHtml() {
-  const { plan: { order, stops, short, skipped }, at } = walk;
+  const { plan, at } = walk;
+  const { order, stops, short, skipped } = plan;
+  const { refDoc, note } = order ?? { note: plan.round.note };
   const stop = stops[at];
   const done = stops.filter((s) => s.done).length;
   const all = done === stops.length;
   return `
-    <div class="order-head"><div><b class="mono">PICK-${order.no}</b>${order.refDoc ? ` ${esc(order.refDoc)}` : ''}</div><button type="button" class="ghost" data-list>ใบอื่น</button></div>
-    ${order.note ? `<p class="note">${esc(order.note)}</p>` : ''}
+    <div class="order-head"><div><b class="mono">${titleOf(plan)}</b>${refDoc ? ` ${esc(refDoc)}` : ''}</div><button type="button" class="ghost" data-list>งานอื่น</button></div>
+    ${note ? `<p class="note">${esc(note)}</p>` : ''}${order ? '' : pickerNote(plan)}
     ${short.length ? `<div class="short" role="alert"><b>สต็อกไม่พอ ยังยืนยันไม่ได้</b><ul>${short.map((s) => `<li>${esc(s.sku)}${s.lotNo ? ` Lot ${esc(s.lotNo)}` : ''} มี ${fmt(s.found)} จาก ${fmt(s.wanted)} ${esc(s.uom)}</li>`).join('')}</ul><a href="${pageUrl('/orders.html', state.warehouse)}#edit=${order.id}">แก้ใบเบิก</a></div>` : ''}
     ${stop ? `<div class="meter full"><i style="width:${(done / stops.length) * 100}%"></i></div><div class="muted">หยิบแล้ว ${done} จาก ${stops.length} จุด</div>
     <article class="stop-card ${stop.done ? 'done' : ''}">
       <div class="muted">จุดที่ ${at + 1}${stop.done ? ' · หยิบแล้ว' : ''}</div>
       <div class="code">${esc(stop.code)}</div>${walk.cell ? '<div class="verified">✓ ถูกช่อง</div>' : ''}
       ${inFrontNote(stop, movedEarlier(stops)[at])}
-      ${stop.picks.map((p) => { const { qty, uom, base } = pickAmount(p); return `<div class="take"><div><b class="mono">${esc(p.sku)}</b>${walk.goods.has(p.sku) ? ' <span class="verified">✓ ถูกสินค้า</span>' : ''}<small>${esc(p.name)}</small>
-        <small>${about([p.lotNo && `Lot ${p.lotNo}`, `รับ ${p.receivedDate}`, p.expiryDate && `หมดอายุ ${p.expiryDate}`])}</small></div><div class="num">${fmt(qty)} ${esc(uom)}${base ? `<small>${fmt(base.qty)} ${esc(base.uom)}</small>` : ''}</div></div>`; }).join('')}
+      ${stop.closed ? '<p class="msg err">ช่องปิดอยู่ กด “ของไม่ครบ” ให้ระบบหาช่องอื่น</p>' : ''}
+      ${stop.picks.map((p, n) => { const { qty, uom, base } = pickAmount(p); return `<div class="take"><div><b class="mono">${esc(p.sku)}</b>${walk.goods.has(p.sku) ? ' <span class="verified">✓ ถูกสินค้า</span>' : ''}<small>${esc(p.name)}</small>
+        <small>${about([p.lotNo && `Lot ${p.lotNo}`, `รับ ${p.receivedDate}`, p.expiryDate && `หมดอายุ ${p.expiryDate}`])}</small></div><div class="num">${fmt(qty)} ${esc(uom)}${base ? `<small>${fmt(base.qty)} ${esc(base.uom)}</small>` : ''}</div></div>${order ? '' : `${ordersOf(p)}${stop.done ? '' : `<button type="button" class="ghost" data-missing="${n}">ของไม่ครบ</button>`}`}`; }).join('')}
     </article>
     <div class="step"><button type="button" class="ghost" data-go="${at - 1}" aria-label="จุดก่อนหน้า" ${at === 0 ? 'disabled' : ''}>‹</button>
       <button type="button" data-done class="${stop.done ? 'ghost' : ''}">${stop.done ? 'ยังไม่ได้หยิบ' : 'หยิบแล้ว'}</button>
       <button type="button" class="ghost" data-go="${at + 1}" aria-label="จุดถัดไป" ${at === stops.length - 1 ? 'disabled' : ''}>›</button></div>
     <details><summary>ดูทุกจุด</summary><div class="taps">${stops.map((s, i) => `<button type="button" class="tap ${s.done ? 'done' : ''}" data-go="${i}" ${i === at ? 'aria-current="step"' : ''}><span>${s.done ? '✓' : i + 1} <b class="mono">${esc(s.code)}</b><small>${esc([...new Set(s.picks.map((p) => p.sku))].join(', '))}</small></span></button>`).join('')}</div></details>` : ''}
     ${skipped.map((s) => `<p class="small muted">ข้าม ${esc(s.code)} ${esc(s.sku)} ${fmt(s.qty)} ${esc(s.uom)}: ${REASON[s.reason]}</p>`).join('')}
-    <button type="button" class="wide ${all ? '' : 'ghost'}" data-confirm ${short.length || !stops.length ? 'disabled' : ''}>ยืนยันเบิกทั้งใบ</button>`;
+    <button type="button" class="wide ${all ? '' : 'ghost'}" data-confirm ${short.length || !stops.length ? 'disabled' : ''}>${order ? 'ยืนยันเบิกทั้งใบ' : `ยืนยันหยิบโซน ${esc(plan.zone)}`}</button>`;
 }
 
 function toggleDone() {
@@ -351,16 +358,31 @@ function toggleDone() {
   reveal('[data-confirm]');
 }
 
-async function confirmOrder() {
+async function confirmPicked() {
   const { plan } = walk;
   say();
-  try { await post(url(`orders/${plan.order.id}/pick`), { save: true, plan: plan.key }); } catch (e) {
+  let text;
+  try { text = await confirmWalk(url, plan); } catch (e) {
     if (e.details?.key) startWalk(e.details);
     throw e;
   }
   forgetTicks(plan);
   await openList();
-  say(`เบิก PICK-${plan.order.no} แล้ว ตัดสต็อก ${plan.stops.length} ช่อง`, true);
+  say(text, true);
+}
+
+/** Not inside work(): the page must stay alive under the dialog. */
+async function missing(n) {
+  const { plan, at } = walk;
+  const text = await askMissing(url, plan, plan.stops[at], plan.stops[at].picks[n]);
+  if (!text) return;
+  await work(async () => {
+    try { startWalk(await loadWalk(url, targetInUrl())); if (plan.stops.length && !walk.plan.stops.length) await openList(); } catch (e) {
+      if (!e.status) throw e;
+      await openList(); // that was the last of the round
+    }
+    say(text, true);
+  });
 }
 
 async function onPick(found, code) {
@@ -449,7 +471,7 @@ $('.phone').addEventListener('click', (e) => {
   else if (d.product) { say(); if (state.tab === 'find') work(() => showProduct(product(d.product).product)); else chooseGoods(state.tab, product(d.product)); }
   else if (d.receive) { say(); jobs.receive.cell = ''; chooseGoods('receive', product(d.receive)); }
   else if (d.receiveAt) { say(); jobs.receive = { ...jobs.receive, cell: d.receiveAt, plan: null }; openTab('receive'); }
-  else if (d.pick) { say(); walk = null; setOrderInUrl(null); chooseGoods('pick', product(d.pick), { lotNo: d.lot ?? '', cell: d.from ?? '' }); }
+  else if (d.pick) { say(); walk = null; setTargetInUrl(null); chooseGoods('pick', product(d.pick), { lotNo: d.lot ?? '', cell: d.from ?? '' }); }
   else if ('drop' in d) { say(); jobs[state.tab] = newJob(job.refDoc); if (state.tab === 'pick') work(openList); else draw(); }
   else if ('nocell' in d) { job.cell = ''; draw(); }
   else if (d.skip) {
@@ -458,13 +480,16 @@ $('.phone').addEventListener('click', (e) => {
       try { say(); const plan = await askPlan('receive'); dropPlan(job); job.plan = plan; } catch (err) { job.avoid.pop(); throw err; } // the plan on the screen still stands
       draw();
     });
-  } else if (d.order) { say(); work(() => openOrder(d.order)); }
+  } else if (d.order) { say(); work(() => openWalk({ order: d.order })); }
+  else if (d.round) { say(); work(() => openWalk({ round: d.round, zone: d.zone })); }
+  else if ('take' in d) { say(); work(async () => { const plan = await takeZone(url, walk.plan); restoreTicks(plan); walk.plan = plan; if (walk.at >= plan.stops.length) return openWalk(targetInUrl()); draw(); }); }
+  else if (d.missing) { say(); missing(d.missing); }
   else if ('list' in d) { say(); work(openList); }
   else if (d.go) { say(); goTo(Number(d.go)); }
   else if ('done' in d) toggleDone();
   else if ('confirm' in d) {
     const left = walk.plan.stops.filter((s) => !s.done).length;
-    if (left === 0 || confirm(`ยังไม่ได้หยิบ ${left} จุด ตัดสต็อกทั้งใบเลยไหม?`)) work(confirmOrder, { unsure: 'กด “ใบอื่น” ถ้าใบนี้ไม่อยู่ในรายการแล้ว แปลว่าตัดสต็อกแล้ว' });
+    if (left === 0 || confirm(`ยังไม่ได้หยิบ ${left} จุด ตัดสต็อก${walk.plan.order ? 'ทั้งใบ' : 'ทั้งโซน'}เลยไหม?`)) work(confirmPicked, { unsure: 'กด “งานอื่น” ถ้างานนี้ไม่อยู่ในรายการแล้ว แปลว่าตัดสต็อกแล้ว' });
   }
 });
 
@@ -478,9 +503,9 @@ else if (page) {
   $('#tab-find').innerHTML = '<h2>ค้นหาของในคลัง</h2><p class="muted">สแกนบาร์โค้ดสินค้าหรือป้ายช่อง หรือพิมพ์ด้านบน</p>';
   await work(async () => { state.products = await api('/api/products'); });
   $('#scan').disabled = false;
-  const order = new URLSearchParams(location.search).get('order');
+  const target = targetInUrl();
   openTab(location.hash.slice(1));
-  if (state.tab === 'pick') work(() => (order ? openOrder(order) : openList()));
+  if (state.tab === 'pick') work(() => (target ? openWalk(target) : openList()));
   const q = new URLSearchParams(location.search).get('q');
   if (q && state.tab === 'find') onCode(q);
   window.addEventListener('hashchange', () => openTab(location.hash.slice(1)));

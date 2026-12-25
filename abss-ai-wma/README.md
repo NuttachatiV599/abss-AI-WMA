@@ -81,6 +81,12 @@ What the app does today:
   FIFO decides, and a Lot out of turn is pointed out. What to take is green on top of what stays; a stack shows single cans (how many, not which ones). Ticking a stop is a note on
   that device; **ยืนยันเบิกทั้งใบ** takes the whole order out of stock at once, or nothing. An order reserves nothing: with too little stock it
   says what is missing and cannot be confirmed until it is edited or goods come in. Closed orders show which cells their goods came from.
+- **Pick rounds** (`src/rounds.ts`): tick several orders on `/orders.html` and **รวมเป็นรอบหยิบ** shows how many cells the round comes to, per zone, before
+  anything changes. Starting it chooses the goods of all orders at once and **reserves** them. Each zone is one walk, on the 3D page or the phone, so
+  several people pick at the same time; every cell is visited once and says how much belongs to which order. A zone leaves stock when it is confirmed, and an
+  order closes when its last zone is. **ของไม่ครบ** at a stop: what is not there goes on hold for the manager (QC page) and FIFO finds the goods in another cell.
+  What is nowhere waits as a new order that names the first one. Cancelling a round lets go of what was not picked yet. **รับโซนนี้** tells the others who walks
+  a zone; it is not a lock. Orders in a round cannot be edited.
 - **What to move first** (`src/in-front.ts`): pick orders, FIFO picks and the cell detail name the floor stacks standing in front of the wanted one, in the order
   to move them and with how much is on them; they are violet on the 3D floor. The way in is worked out from the plan: an aisle drawn within 60 cm of
   a block is the side people come from; without one, every side of the block with 60 cm of open floor is, and the way with the least to move is taken.
@@ -193,6 +199,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/007_product_barcodes.sql`, `apps/server/src/products.ts`, `public/products.*`, `public/product-import.js` | Product register and Excel import; one barcode names one product and unit per company |
 | `db/migrations/010_fifo.sql`, `apps/server/src/pick.ts` | Received dates that follow the goods, and FIFO picking |
 | `db/migrations/011_pick_orders.sql`, `apps/server/src/orders.ts`, `public/orders.*`, `public/lot-picker.js`, `public/order-panel.js` | Pick orders: writing them, and the walk on the 3D page |
+| `db/migrations/017_pick_rounds.sql`, `apps/server/src/rounds.ts`, `public/rounds.js` | Pick rounds: reserving, zones, missing goods, and what the 3D and phone walks share about them |
 | `public/phone.*`, `public/scanner.js`, `public/walk.js` | The phone page; reading codes with the camera; what the phone and 3D walks share |
 | `public/labels.*`, `public/label.js` | Printing location labels: the page, and drawing one label and its sheet in millimetres |
 | `packages/location-core/src/reach.ts`, `apps/server/src/in-front.ts`, `public/in-front.js` | What stands in front of a floor stack and has to be moved first |
@@ -241,6 +248,7 @@ npm run db:test                  # database checks + Layout Editor API, rolled b
 - **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
 - **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
 - **A cell on an open opening count takes no goods** (trigger on `stock_movements`), so nothing is counted twice.
+- **Reserved goods** (`inventory.qty_reserved`) belong to an open pick round: every other pick, transfer, count and adjustment leaves them alone.
 - **An adjustment has a reason** (`stock_adjustments`, append-only) and applies to the balance the person saw or counted (`row_version`), or not at all.
 - **Pallet / LPN tracking** is a per-warehouse switch (`track_handling_units`); moving a handling unit moves what is on it.
 - **Tenants** are isolated by RLS plus composite foreign keys, so even code that bypasses RLS cannot link rows across companies.
@@ -286,6 +294,8 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET · POST | `/api/warehouses/:id/orders` | Open and recently closed pick orders with the free stock; write one: `{ refDoc, note, lines: [{ sku, qty, uom, lotNo }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/orders/:orderId` | One order and where its goods came from; replace it (`revision`); cancel it |
 | POST | `/api/warehouses/:id/orders/:orderId/pick` | `{ save, plan }`: the walk for the whole order, or take it |
+| GET · POST · DELETE | `/api/warehouses/:id/rounds` · `/rounds/:roundId` | Open pick rounds; `{ orderIds, note, save, plan }`: what a round comes to, or start it; cancel it |
+| GET | `/api/warehouses/:id/rounds/:roundId/zones/:zone` | What is left of one zone, as a walk; `POST …/take` says who walks it, `…/pick` (`{ plan }`) takes it, `…/missing` (`{ plan, balanceId, found }`) reports goods that are not there |
 | GET · POST | `/api/warehouses/:id/purchases` | Open and recently closed purchase orders with what has arrived; write one: `{ code, supplier, expectedDate, inspect, note, lines: [{ sku, qty, uom }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/purchases/:orderId` | One order and its deliveries; replace it (`revision`); cancel it while nothing has come |
 | POST | `/api/warehouses/:id/purchases/:orderId/receive` | `{ rows: [{ lineId, qty, uom, lotNo, expiryDate, condition, toCode }], refDoc, avoid, save, plan }`: the cells for a delivery, or put it there |

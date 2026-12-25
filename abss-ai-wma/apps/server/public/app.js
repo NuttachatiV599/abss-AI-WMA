@@ -299,7 +299,7 @@ async function select(id) {
     </dl>
     <h3>สินค้าในช่อง</h3>
     ${d.stock.length ? `<table><thead><tr><th>SKU</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}${s.stock_status === 'good' ? '' : `<div>${conditionChip(s.stock_status)}</div>`}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}<div><button type="button" class="link small need-manager" data-adjust="${s.id}">ปรับยอด</button></div><div><button type="button" class="link small need-manager" data-decide="${s.id}">${s.stock_status === 'good' ? 'กักของ' : 'ผลตรวจ'}</button></div></td></tr>`).join('')}
+      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}${s.stock_status === 'good' ? '' : `<div>${conditionChip(s.stock_status)}</div>`}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}${s.qty_reserved > 0 ? `<div class="muted small">จองให้รอบหยิบ ${fmt(s.qty_reserved)}</div>` : ''}<div><button type="button" class="link small need-manager" data-adjust="${s.id}">ปรับยอด</button></div><div><button type="button" class="link small need-manager" data-decide="${s.id}">${s.stock_status === 'good' ? 'กักของ' : 'ผลตรวจ'}</button></div></td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
