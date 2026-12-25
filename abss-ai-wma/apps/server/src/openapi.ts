@@ -60,7 +60,7 @@ const ROUTES: Record<string, Record<string, Route>> = {
     description: 'เก็บค่า next ไว้ แล้วส่งเป็น after ในครั้งถัดไป จะได้เฉพาะรายการใหม่ ไม่ซ้ำและไม่ตกหล่น รายการออกช้ากว่าจริง 2 นาที',
     query: [query('since', 'เริ่มจากวันนี้ (เวลาไทย) ใช้ครั้งแรกครั้งเดียว', '2027-01-31'), query('after', 'ค่า next จากครั้งก่อน'), LIMIT(1000)],
     answer: obj({ movements: list(ref('Movement')), next: orNull(str('เก็บไว้ใช้เป็น after ครั้งหน้า')), more: flag('ยังมีต่อ เรียกอีกครั้งได้เลย') }), errors: [400] } },
-  '/api/v1/files': { post: { tag: 'ไฟล์', right: 'products, orders หรือ purchases ตามชนิดของไฟล์', summary: 'ส่งไฟล์ข้อความจาก ERP ตามรูปแบบที่ตั้งไว้ในหน้า “รับไฟล์อัตโนมัติ”', file: true,
+  '/api/v1/files': { post: { tag: 'ไฟล์', right: 'products, orders หรือ purchases ตามชนิดของไฟล์', summary: 'ส่งไฟล์ข้อความจาก ERP ตามรูปแบบไฟล์ที่ตั้งไว้ในหน้า “API Doc”', file: true,
     description: 'body คือเนื้อไฟล์ รับทั้งไฟล์หรือไม่รับเลย ไฟล์ที่ไม่ตรงรูปแบบก็ตอบ 200 โดย status เป็น rejected พร้อมเหตุผล ไฟล์เดิมที่รับแล้วส่งซ้ำได้ ไม่ทำซ้ำ ถ้าได้คำตอบอื่นที่ไม่ใช่ 200 ให้เก็บไฟล์ไว้ส่งใหม่',
     query: [{ ...query('name', 'ชื่อไฟล์รวมนามสกุล', 'PO_20270131.csv'), required: true }, query('size', 'ขนาดไฟล์ (byte) ใช้เมื่อไฟล์ใหญ่เกิน 2 MB และไม่ส่งเนื้อไฟล์มา')],
     answer: obj({

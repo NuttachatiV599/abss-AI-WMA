@@ -37,3 +37,15 @@ export async function api(path, options = {}) {
   if (!res.ok) throw Object.assign(new Error(body.error ?? res.statusText), { details: body.details, status: res.status });
   return body;
 }
+
+/** A wide dialog, gone from the page once closed; [data-close] closes it. */
+export function openDialog(html) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'wide';
+  dialog.innerHTML = html;
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}

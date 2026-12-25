@@ -33,23 +33,7 @@
         </form>
       </section>
     </div>
-
-    <section class="card" id="by-file">
-      <h2>ระบบเรียก API ไม่ได้ ส่งเป็นไฟล์แทนได้</h2>
-      <p class="plain">SAP และ ERP อื่นวางไฟล์ในโฟลเดอร์ที่แชร์ไว้ แล้วระบบดึงเข้ามาเอง ตั้งรูปแบบไฟล์และดูวิธีติดตั้งที่หน้า <a href="/files.html">รับไฟล์อัตโนมัติ</a></p>
-    </section>
-
-    <section class="card" id="guide">
-      <h2>วิธีเรียกใช้ สำหรับผู้ดูแลระบบอีกฝั่ง</h2>
-      <pre id="example"></pre>
-      <ul>
-        <li>ส่งเอกสารเลขเดิมซ้ำได้ ระบบไม่สร้างใบซ้ำ ถ้าส่งแล้วไม่ได้รับคำตอบให้ส่งใหม่ได้เลย</li>
-        <li>ดึงข้อมูลทุก 15 นาทีในเวลาทำงานก็พอ ฐานข้อมูลแผนฟรีมีชั่วโมงใช้งานจำกัด การดึงถี่ตลอดทั้งวันทำให้ชั่วโมงหมดก่อนสิ้นเดือนและทั้งระบบจะหยุด</li>
-        <li>อย่าใส่คีย์ในหน้าเว็บหรือแอปที่ลูกค้าเปิดได้ เก็บไว้ฝั่งเซิร์ฟเวอร์เท่านั้น</li>
-      </ul>
-      <p><a id="openapi" href="/api/v1/openapi.json" download="awm-openapi.json">ดาวน์โหลดคู่มือ OpenAPI</a> <span class="muted">นำเข้า Postman หรือส่งให้ทีมที่จะเชื่อมได้เลย</span></p>
-      <div id="routes"></div>
-    </section>
+    <p class="docs">คู่มือในหน้า API Doc: <a href="/api-doc.html#api">วิธีเรียก API</a> <a href="/api-doc.html#files">ส่งเป็นไฟล์แทน</a></p>
   </main>
 
   <script type="module" src="/connect.js"></script>

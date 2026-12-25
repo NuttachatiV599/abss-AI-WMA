@@ -1,8 +1,8 @@
-/* Keys of outside systems, and how to call the API. Colours come from style.css. */
-#reach, #guide, #by-file { max-width: 1180px; margin-bottom: 16px; } #guide, #by-file { margin-top: 16px; }
+/* Keys of outside systems. Colours come from style.css. */
+#reach { max-width: 1200px; margin-bottom: 16px; }
+.docs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 16px 0 0; }
 #reach h2 .chip { margin-left: 8px; font-weight: 400; }
-#reach ol { margin: 10px 0; padding-left: 22px; } #reach li { padding: 3px 0; }
-#reach code, #guide code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+#reach code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .chip.open { background: #e3f5e9; color: var(--found); }
 
 .key { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -12,20 +12,7 @@
 #key-form .right { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; color: var(--ink); font-size: inherit; cursor: pointer; }
 #key-form .right input { width: 18px; height: 18px; margin: 3px 0 0; flex: none; } #key-form .right small { display: block; color: var(--muted); }
 
-#guide pre, .made input { font: 13px/1.6 ui-monospace, Menlo, monospace; }
-#guide pre { margin: 0 0 12px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
-#guide ul { margin: 0 0 12px; padding-left: 20px; } #guide li { padding: 2px 0; }
-#routes h3 { margin: 18px 0 4px; font-size: 14px; }
-.route { border-top: 1px solid var(--line); } .route summary { display: grid; grid-template-columns: 62px minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 12px; padding: 9px 0; cursor: pointer; list-style: none; }
-.route summary::-webkit-details-marker { display: none; } .route summary:hover { background: var(--bg); }
-.route .method { font: 600 12px/1.8 ui-monospace, Menlo, monospace; color: var(--accent); }
-.route .inside { padding: 0 0 14px 74px; } .route .inside p { margin: 0 0 8px; white-space: pre-line; }
-.route table { margin: 4px 0 10px; } .route td:first-child { white-space: nowrap; font-family: ui-monospace, Menlo, monospace; vertical-align: top; padding-right: 14px; }
-.route h4 { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
-
-.made input { width: 100%; }
+.made input { width: 100%; font: 13px/1.6 ui-monospace, Menlo, monospace; }
 @media (max-width: 700px) {
-  .route summary { grid-template-columns: 54px minmax(0, 1fr); } .route summary span:last-child { grid-column: 2; }
-  .route .inside { padding-left: 0; } .route table { display: block; overflow-x: auto; }
   #key-form button, .key button { min-height: 44px; }
 }

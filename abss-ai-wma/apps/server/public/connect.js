@@ -1,4 +1,4 @@
-// Keys for outside systems, whether they can reach us at all, and how to call the API (read from its own description).
+// Keys for outside systems, and whether they can reach us at all. How to call the API is on the API Doc page.
 
 import { $, api, esc } from './common.js';
 import { KEY_RIGHTS, RIGHTS, nameOf } from './roles.js';
@@ -74,53 +74,12 @@ async function checkReach() {
     ? `<h2>ระบบภายนอกเรียกเข้ามาได้แล้ว <span class="chip open">เปิดอยู่</span></h2><p class="plain">เฉพาะ <code>${esc(path)}</code> และต้องมีคีย์ หน้าอื่นทั้งหมดยังต้อง login เหมือนเดิม</p>`
     : `<h2>ระบบภายนอกยังเรียกเข้ามาไม่ได้ <span class="chip held">ปิดอยู่</span></h2>
       <p class="plain">Cloudflare Access กั้นทั้งเว็บไว้ให้เฉพาะคนที่ login สร้างคีย์รอไว้ได้ และเปิดทางนี้เมื่อพร้อมเชื่อมจริง</p>
-      <ol><li>เปิด <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare Zero Trust</a> ไปที่ Access แล้ว Applications กด Add an application เลือก Self-hosted</li>
-        <li>ใส่โดเมน <code>${esc(location.host)}</code> สองรายการ ช่อง Path ใส่ <code>api/v1</code> และ <code>api/v1/*</code></li>
-        <li>เพิ่ม Policy ให้ Action เป็น Bypass และ Include เป็น Everyone แล้วบันทึก</li></ol>
-      <button type="button" class="ghost" id="again">ตรวจอีกครั้ง</button>`;
+      <div class="actions"><a class="button" href="/api-doc.html#access">ดูวิธีเปิด</a><button type="button" class="ghost" id="again">ตรวจอีกครั้ง</button></div>`;
   $('#again')?.addEventListener('click', checkReach);
-}
-
-// ───────────────────────── the guide ─────────────────────────
-const TYPE = { string: 'ข้อความ', number: 'ตัวเลข', boolean: 'true / false', array: 'รายการ', object: 'กลุ่ม' };
-let schemas = {};
-const solve = (s) => (s.$ref ? schemas[s.$ref.split('/').at(-1)] : s);
-/** Every field of a body or an answer, one row each: lines[].sku */
-function fields(schema, path = '') {
-  const s = solve(schema);
-  if (s.type === 'array') return fields(s.items, `${path}[]`);
-  return Object.entries(s.properties ?? {}).flatMap(([name, given]) => {
-    const f = solve(given), at = path ? `${path}.${name}` : name;
-    const about = [f.description, f.enum && !f.description?.includes(f.enum[0]) && f.enum.join(', '), f.example !== undefined && `เช่น ${f.example}`].filter(Boolean).join(' · ');
-    return [`<tr><td>${esc(at)}${s.required?.includes(name) ? ' *' : ''}</td><td class="muted">${TYPE[f.type] ?? ''}</td><td>${esc(about)}</td></tr>`, ...fields(f, at)];
-  });
-}
-const table = (title, rows) => (rows.length ? `<h4>${title}</h4><table><tbody>${rows.join('')}</tbody></table>` : '');
-const shape = (part) => part.content['application/json']?.schema;
-
-async function showGuide(warehouse) {
-  const doc = await api('/api/v1/openapi.json');
-  schemas = doc.components.schemas;
-  const code = warehouse?.code ?? 'BKK1';
-  $('#example').textContent = [
-    '# ส่งออเดอร์เข้าคลัง', `curl -X POST ${location.origin}/api/v1/warehouses/${code}/orders \\`, "  -H 'Authorization: Bearer awm_…' -H 'Content-Type: application/json' \\",
-    `  -d '{"ref":"SO-0001","shipTo":{"name":"ร้านตัวอย่าง"},"lines":[{"sku":"SKU1","qty":2}]}'`, '',
-    '# ดูสต็อกคงเหลือ', `curl ${location.origin}/api/v1/warehouses/${code}/stock -H 'Authorization: Bearer awm_…'`].join('\n');
-  const groups = new Map();
-  for (const [path, methods] of Object.entries(doc.paths)) {
-    for (const [method, op] of Object.entries(methods)) groups.set(op.tags[0], [...(groups.get(op.tags[0]) ?? []), { path, method, op }]);
-  }
-  $('#routes').innerHTML = [...groups].map(([tag, routes]) => `<h3>${esc(tag)}</h3>${routes.map(({ path, method, op }) => `
-    <details class="route"><summary><span class="method">${method.toUpperCase()}</span><code>${esc(path)}</code><span>${esc(op.summary)}</span></summary>
-      <div class="inside">${op.description ? `<p>${esc(op.description)}</p>` : ''}
-        ${table('ใน URL', op.parameters.map((p) => `<tr><td>${esc(p.name)}${p.required ? ' *' : ''}</td><td>${esc(p.description)}${p.schema.example ? ` · เช่น ${esc(p.schema.example)}` : ''}</td></tr>`))}
-        ${op.requestBody && shape(op.requestBody) ? table('ที่ส่ง (JSON)', fields(shape(op.requestBody))) : ''}
-        ${table('ที่ได้กลับ', fields(shape(op.responses[200])))}</div></details>`).join('')}`).join('');
 }
 
 const page = await openPage('connect');
 if (page) {
   checkReach();
   loadKeys().catch((e) => say(e.message, true));
-  showGuide(page.warehouse).catch((e) => { $('#routes').textContent = e.message; });
 }

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · API Doc</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/api-doc.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>API Doc</h1>
+  </header>
+
+  <main class="page">
+    <nav class="toc" aria-label="สารบัญ">
+      <ul>
+        <li><a href="#api">วิธีเรียกใช้ API</a><ul id="toc-routes"></ul></li>
+        <li data-need="people"><a href="#access">เปิดทางให้ระบบภายนอก</a></li>
+        <li><a href="#files">รูปแบบไฟล์ที่รับ</a></li>
+        <li data-need="people"><a href="#install">ติดตั้งตัวส่งไฟล์</a></li>
+      </ul>
+    </nav>
+
+    <div class="doc">
+      <section class="card" id="api">
+        <h2>วิธีเรียกใช้ สำหรับผู้ดูแลระบบอีกฝั่ง</h2>
+        <p data-need="people">ใช้คีย์จากหน้า <a href="/connect.html">เชื่อมระบบภายนอก</a> หนึ่งคีย์ต่อหนึ่งระบบ</p>
+        <pre id="example"></pre>
+        <ul>
+          <li>ส่งเอกสารเลขเดิมซ้ำได้ ระบบไม่สร้างใบซ้ำ ถ้าส่งแล้วไม่ได้รับคำตอบให้ส่งใหม่ได้เลย</li>
+          <li>ดึงข้อมูลทุก 15 นาทีในเวลาทำงานก็พอ ฐานข้อมูลแผนฟรีมีชั่วโมงใช้งานจำกัด การดึงถี่ตลอดทั้งวันทำให้ชั่วโมงหมดก่อนสิ้นเดือนและทั้งระบบจะหยุด</li>
+          <li>อย่าใส่คีย์ในหน้าเว็บหรือแอปที่ลูกค้าเปิดได้ เก็บไว้ฝั่งเซิร์ฟเวอร์เท่านั้น</li>
+        </ul>
+        <p><a id="openapi" href="/api/v1/openapi.json" download="awm-openapi.json">ดาวน์โหลดคู่มือ OpenAPI</a> <span class="muted">นำเข้า Postman หรือส่งให้ทีมที่จะเชื่อมได้เลย</span></p>
+        <div id="routes"></div>
+      </section>
+
+      <section class="card" id="access" data-need="people">
+        <h2>เปิดทางให้ระบบภายนอก</h2>
+        <p>Cloudflare Access กั้นทั้งเว็บไว้ให้เฉพาะคนที่ login ทำครั้งเดียวเมื่อพร้อมเชื่อมจริง หน้า <a href="/connect.html">เชื่อมระบบภายนอก</a> บอกว่าตอนนี้เปิดอยู่หรือไม่</p>
+        <ol>
+          <li>เปิด <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare Zero Trust</a> ไปที่ Access แล้ว Applications กด Add an application เลือก Self-hosted</li>
+          <li>ใส่โดเมน <code data-host></code> สองรายการ ช่อง Path ใส่ <code>api/v1</code> และ <code>api/v1/*</code></li>
+          <li>เพิ่ม Policy ให้ Action เป็น Bypass และ Include เป็น Everyone แล้วบันทึก</li>
+        </ol>
+      </section>
+
+      <section class="card" id="files">
+        <h2>รูปแบบไฟล์ที่รับ</h2>
+        <p>ระบบที่เรียก API ไม่ได้ เช่น SAP และ ERP อื่น วางไฟล์ในโฟลเดอร์ที่แชร์ไว้แล้วระบบดึงเข้ามาเอง ไฟล์ที่ชื่อ นามสกุล หรือคอลัมน์ไม่ตรงตามนี้ ระบบไม่รับทั้งไฟล์ และแจ้งที่กระดิ่ง <a href="/files.html" data-need="files">ดูไฟล์ที่เข้ามาแล้ว</a></p>
+        <p>ไฟล์ที่คน export จาก SAP เอง ไม่ต้องตรงรูปแบบนี้ ให้กด “นำเข้าจาก SAP” ที่หน้า <a href="/products.html">สินค้า</a> <a href="/purchases.html">ใบสั่งซื้อ</a> หรือ <a href="/orders.html">ใบเบิก</a></p>
+        <div class="cards" id="format-cards"></div>
+      </section>
+
+      <section class="card" id="install" data-need="people">
+        <h2>ติดตั้งตัวส่งไฟล์ที่เครื่องของลูกค้า</h2>
+        <p>ทำครั้งเดียวบน Windows ที่เปิดโฟลเดอร์ที่ SAP วางไฟล์ได้ หลังจากนั้นระบบดูโฟลเดอร์ทุก 1 นาที</p>
+        <ol>
+          <li><a href="#access">เปิดทางให้ระบบภายนอก</a> และสร้างคีย์ที่มีสิทธิ์สินค้า ใบเบิก และใบสั่งซื้อ ที่หน้า <a href="/connect.html">เชื่อมระบบภายนอก</a></li>
+          <li><a href="/awm-files.ps1" download>ดาวน์โหลด awm-files.ps1</a> ไปวางในโฟลเดอร์ถาวร เช่น <code>C:\AWM</code></li>
+          <li>เปิด PowerShell แบบ Run as administrator แล้วสั่ง <pre id="command"></pre></li>
+          <li>ตอบตามที่ถาม คือโฟลเดอร์ของ SAP คีย์ และบัญชี Windows ที่เขียนโฟลเดอร์นั้นได้</li>
+        </ol>
+        <p class="muted">ไฟล์ที่รับแล้วย้ายไป <code>AWM-done</code> ไฟล์ที่ไม่รับย้ายไป <code>AWM-error</code> พร้อมไฟล์เหตุผล ถ้าอินเทอร์เน็ตหลุดไฟล์รออยู่และส่งใหม่เอง แก้ไฟล์แล้ววางกลับที่โฟลเดอร์เดิมได้เลย</p>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/api-doc.js"></script>
+</body>
+</html>

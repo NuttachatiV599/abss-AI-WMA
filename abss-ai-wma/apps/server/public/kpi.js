@@ -83,7 +83,7 @@ const HOW = `<details class="card on-screen"><summary>คิดอย่าง�
 function draw() {
   const { kpi, warehouse } = state;
   $('#report').innerHTML = `
-    <header class="print-head"><h1>KPI คลัง ${esc(warehouse.code)} · ${esc(warehouse.name)}</h1><p>${spanText(kpi)}<br>เทียบกับ ${spanText(kpi.before)}</p></header>
+    <header class="print-head"><h1>Dashboard ${esc(warehouse.code)} · ${esc(warehouse.name)}</h1><p>${spanText(kpi)}<br>เทียบกับ ${spanText(kpi.before)}</p></header>
     <div class="tiles">${FIGURES.map(tile).join('')}</div>
     <div class="charts">${'<section class="card chart"></section>'.repeat(4)}</div>
     ${zonesHtml(kpi)}${faultsHtml(kpi)}${tableHtml(kpi)}${HOW}`;
