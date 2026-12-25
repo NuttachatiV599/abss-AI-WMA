@@ -11,6 +11,9 @@ import { chooseWarehouse, showSwitcher } from './warehouses.js';
 
 // `need`: any one of these rights (roles.js) shows the item and opens the page; the API checks again on every request.
 const NAV = [
+  { items: [
+    { id: 'kpi', href: '/kpi.html', label: 'Dashboard', need: 'kpi', icon: '<path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/>' },
+  ] },
   { title: 'งานคลัง', items: [
     { id: 'twin', href: '/#cell', label: 'คลัง 3D', icon: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>' },
     { id: 'phone', href: '/phone.html', label: 'สแกนด้วยมือถือ', icon: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 8v5M12 8v5M14 8v5M11 18.5h2"/>' },
@@ -31,10 +34,10 @@ const NAV = [
     { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
   ] },
   { title: 'ตรวจสอบและตั้งค่า', items: [
-    { id: 'kpi', href: '/kpi.html', label: 'KPI คลัง', need: 'kpi', icon: '<path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/>' },
     { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
     { id: 'connect', href: '/connect.html', label: 'เชื่อมระบบภายนอก', need: 'people', icon: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>' },
     { id: 'files', href: '/files.html', label: 'รับไฟล์อัตโนมัติ', need: 'files', icon: '<path d="M3 6.5h6l2 2.5h10v10.5H3z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/>' },
+    { id: 'api-doc', href: '/api-doc.html', label: 'API Doc', need: 'files people', icon: '<path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/>' },
     { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', need: 'people', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];
@@ -159,7 +162,7 @@ function drawFrame(id, beforeLeave) {
     </div>
     <div id="company" class="company"></div>
     <nav aria-label="เมนูหลัก" data-need="view">${NAV.map((g) => `
-      <section ${g.items.every((i) => i.need) ? `data-need="${g.items.map((i) => i.need).join(' ')}"` : ''}><h2>${g.title}</h2><ul>${g.items.map(item).join('')}</ul></section>`).join('')}
+      <section ${g.items.every((i) => i.need) ? `data-need="${g.items.map((i) => i.need).join(' ')}"` : ''}>${g.title ? `<h2>${g.title}</h2>` : ''}<ul>${g.items.map(item).join('')}</ul></section>`).join('')}
     </nav>
     <div id="me" class="me"></div>`;
   $('.bar').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-button" id="menu" aria-controls="side" aria-label="เมนู">${icon(MENU)}</button>`);

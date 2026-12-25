@@ -19,29 +19,10 @@
     <section id="came">
       <div class="page-head">
         <label class="only"><input type="checkbox" id="refused-only"> เฉพาะที่ไม่รับ</label>
-        <div class="page-actions"><button type="button" id="send">ส่งไฟล์เอง</button><input type="file" id="pick" hidden multiple aria-label="ไฟล์ที่จะส่ง"></div>
+        <div class="page-actions"><a class="button ghost" href="/api-doc.html#files">รูปแบบไฟล์และวิธีติดตั้ง</a><button type="button" id="send">ส่งไฟล์เอง</button><input type="file" id="pick" hidden multiple aria-label="ไฟล์ที่จะส่ง"></div>
       </div>
       <p id="msg" class="msg" role="status"></p>
       <div id="list"></div>
-    </section>
-
-    <section id="formats">
-      <h2>รูปแบบที่รับ</h2>
-      <p class="muted">สำหรับไฟล์ที่ระบบอื่นส่งมา ไฟล์ที่คน export จาก SAP เอง ให้กด “นำเข้าจาก SAP” ที่หน้า <a href="/products.html">สินค้า</a> <a href="/purchases.html">ใบสั่งซื้อ</a> หรือ <a href="/orders.html">ใบเบิก</a> ไม่ต้องตรงรูปแบบนี้</p>
-      <p class="muted">ไฟล์ที่ชื่อ นามสกุล หรือคอลัมน์ไม่ตรงตามนี้ ระบบไม่รับทั้งไฟล์ และแจ้งที่กระดิ่ง</p>
-      <div class="cards" id="format-cards"></div>
-    </section>
-
-    <section class="card" id="install" data-need="people">
-      <h2>ติดตั้งที่เครื่องของลูกค้า</h2>
-      <p class="plain">ทำครั้งเดียวบน Windows ที่เปิดโฟลเดอร์ที่ SAP วางไฟล์ได้ หลังจากนั้นระบบดูโฟลเดอร์ทุก 1 นาที</p>
-      <ol>
-        <li>เปิดทางให้ระบบภายนอก และสร้างคีย์ที่มีสิทธิ์สินค้า ใบเบิก และใบสั่งซื้อ ที่หน้า <a href="/connect.html">เชื่อมระบบภายนอก</a></li>
-        <li><a href="/awm-files.ps1" download>ดาวน์โหลด awm-files.ps1</a> ไปวางในโฟลเดอร์ถาวร เช่น <code>C:\AWM</code></li>
-        <li>เปิด PowerShell แบบ Run as administrator แล้วสั่ง <pre id="command"></pre></li>
-        <li>ตอบตามที่ถาม คือโฟลเดอร์ของ SAP คีย์ และบัญชี Windows ที่เขียนโฟลเดอร์นั้นได้</li>
-      </ol>
-      <p class="plain muted">ไฟล์ที่รับแล้วย้ายไป <code>AWM-done</code> ไฟล์ที่ไม่รับย้ายไป <code>AWM-error</code> พร้อมไฟล์เหตุผล ถ้าอินเทอร์เน็ตหลุดไฟล์รออยู่และส่งใหม่เอง แก้ไฟล์แล้ววางกลับที่โฟลเดอร์เดิมได้เลย</p>
     </section>
   </main>
 

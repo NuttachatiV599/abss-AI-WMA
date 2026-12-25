@@ -171,7 +171,7 @@ What the app does today:
   สต็อกตั้งต้น reads, so it can bring the stock back. The page shows who last downloaded it and says so when nobody did today. Movements on paper are
   typed in afterwards on รับ / เบิก / โอน. Signing out removes the copies from the device. Needs https (or localhost).
 
-- **KPI** (`/kpi.html`, หัวหน้าคลัง and up by default): for one warehouse and any span up to a year, next to the same number of days before it. **ใบเบิกถูกต้อง**: picked orders that were
+- **Dashboard** (`/kpi.html`, first in the menu, หัวหน้าคลัง and up by default): the KPIs, for one warehouse and any span up to a year, next to the same number of days before it. **ใบเบิกถูกต้อง**: picked orders that were
   complete and that nobody reported wrong (**แจ้งหยิบผิด** on the ใบเบิก page: at the packing table, or when the customer calls). **ความเร็วหยิบ**: picks an hour, timed on the picker's
   device from opening a walk to confirming it (again from zero while nothing is ticked); walks under 5 seconds or over 30 minutes a pick are left out, and said to be. **พื้นที่ใช้งาน**: cells with goods in them,
   worked back day by day through the ledger. **สต็อกตรงกับของจริง**: cells of closed counts without a difference. Days, weeks or months by the length of the span. **ดาวน์โหลด Excel** gives
@@ -189,12 +189,15 @@ What the app does today:
   company, has its own ticks (look, products, pick orders, purchase orders), is shown once and kept only as a SHA-256, and stops at once when it is revoked. History names the system (`API · <name>`). The API
   speaks in warehouse codes, SKUs and the other system's document numbers; sending the same document again returns the one that is there, so a caller without an answer repeats itself safely.
   `available` in the stock is what can still be sold: less what is held, reserved, or on an open order. `/movements` is the ledger as a feed with a cursor, two minutes behind, so that nothing is skipped.
-  The recipient sent with an order is there when it is packed. The page shows every route from `/api/v1/openapi.json`, and says whether Cloudflare Access lets outside systems through yet:
+  The recipient sent with an order is there when it is packed. The page says whether Cloudflare Access lets outside systems through yet:
   that takes an Access application for `<host>/api/v1` and `<host>/api/v1/*` with a Bypass policy. 120 calls a minute per address (`ratelimits` in `wrangler.jsonc`).
+
+- **API Doc** (`/api-doc.html`, whoever may see the files or manage people): everything someone connecting another system has to read, with a table of contents: how to call the API and every route
+  (from `/api/v1/openapi.json`), letting outside systems through Cloudflare Access, the file formats (an admin changes them here) and installing the sender. The working pages only link to it (`#api`, `#access`, `#files`, `#install`).
 
 - **Files from a shared folder** (`/files.html`, หัวหน้าคลัง and up; `src/files.ts`, `src/file-format.ts`): for an ERP that writes files instead of calling an API, SAP above all. The Worker cannot reach a
   customer's network, so a small PowerShell program there (`public/awm-files.ps1`, a scheduled task, nothing to install) looks in the folder every minute and sends each file to `POST /api/v1/files` with a key. It
-  calls nothing while the folder is empty. A file is products, purchase orders or pick orders by how its name starts. Its extension, separator, encoding, headings and every row must be as set on the page
+  calls nothing while the folder is empty. A file is products, purchase orders or pick orders by how its name starts. Its extension, separator, encoding, headings and every row must be as set on the API Doc page
   (an admin changes that; it starts from SAP's field names), or **all of it is refused**, with the row and reason of each problem. Taken in, it makes documents or brings open ones up to date; notes, QC and whatever else
   people added stay. The same file twice does nothing. Material numbers lose SAP's padding zeros, plants (`WERKS`) are matched to warehouses, and SAP's item numbers are allowed but not kept.
   At most 2 MB, 5,000 rows and 200 documents a file. The file itself is not stored: it ends up in `AWM-done` or `AWM-error` in its own folder.
@@ -254,12 +257,13 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
-| `db/migrations/024_kpi.sql`, `apps/server/src/kpi.ts`, `public/kpi*.{js,css,html}` | The KPI page: counts per day, week or month; the figures and the Excel sheets (`kpi-text.js`); the charts (`kpi-chart.js`) |
+| `db/migrations/024_kpi.sql`, `apps/server/src/kpi.ts`, `public/kpi*.{js,css,html}` | The Dashboard: counts per day, week or month; the figures and the Excel sheets (`kpi-text.js`); the charts (`kpi-chart.js`) |
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
 | `db/migrations/020_member_rights.sql` | What one person has more or less than their role (`memberships.allow`, `deny`) |
 | `db/migrations/021_api_keys.sql`, `apps/server/src/keys.ts`, `public-api.ts`, `openapi.ts`, `public/connect.*` | Outside systems: their keys, `/api/v1`, its description and its page. A new route goes in `openapi.ts` (a test checks) |
 | `db/migrations/022_files.sql`, `apps/server/src/files.ts`, `file-format.ts`, `public/files.*`, `public/bell.js`, `public/awm-files.ps1` | Files from a shared folder, the bell, and the program at the customer's side. The `.ps1` keeps its BOM: Windows PowerShell 5.1 needs it to read Thai (a test checks) |
+| `public/api-doc.*`, `public/file-formats.js` | The API Doc page: the API guide, and the file formats with their samples and settings |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |

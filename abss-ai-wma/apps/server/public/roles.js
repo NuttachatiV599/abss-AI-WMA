@@ -44,7 +44,7 @@ export const RIGHTS = [
   { group: 'งานหัวหน้า', id: 'quality', role: 'manager', name: 'ตัดสินผล QC', what: 'ให้ผ่าน ไม่ผ่าน และกักของไม่ให้เบิก', api: [`GET ${W}/quality`, `POST ${W}/quality`] },
   { group: 'งานหัวหน้า', id: 'ship_manage', role: 'manager', name: 'คุมงานจัดส่ง', what: 'ยกเลิกเที่ยวส่ง และแก้รายชื่อขนส่ง', api: [
     ...READ_SHIPPING, `DELETE ${W}/shipments/:shipmentId`, 'POST /api/carriers', 'PUT /api/carriers/:id'] },
-  { group: 'งานหัวหน้า', id: 'kpi', role: 'manager', name: 'ดู KPI คลัง', what: 'ความแม่นยำ ความเร็วหยิบ และการใช้พื้นที่ ดาวน์โหลดเป็น Excel และ PDF', api: [`GET ${W}/kpi`] },
+  { group: 'งานหัวหน้า', id: 'kpi', role: 'manager', name: 'ดู Dashboard', what: 'ความแม่นยำ ความเร็วหยิบ และการใช้พื้นที่ ดาวน์โหลดเป็น Excel และ PDF', api: [`GET ${W}/kpi`] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ และนำเข้าจาก Excel', api: ['POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import', ...SAP] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'layout', role: 'manager', name: 'แก้คลังและผัง', what: 'คลัง ไซต์ ผัง 2D แบบช่อง ขนาดช่อง และปิดช่อง', api: [
     'POST /api/warehouses', 'POST /api/warehouses/import', `PUT ${W}`, 'PUT /api/sites/:id', 'DELETE /api/sites/:id',

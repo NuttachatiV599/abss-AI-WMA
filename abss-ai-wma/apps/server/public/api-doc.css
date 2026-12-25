@@ -1,0 +1,38 @@
+/* API Doc: a table of contents beside the sections. Colours come from style.css. */
+main.page:has(.toc) { display: grid; grid-template-columns: 220px minmax(0, 980px); align-content: start; gap: 24px; scroll-behavior: smooth; }
+.toc { position: sticky; top: 0; align-self: start; }
+.toc ul { list-style: none; margin: 0; padding: 0; } .toc ul ul { margin: 0 0 6px 12px; border-left: 1px solid var(--line); }
+.toc a { display: block; padding: 6px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; } .toc a:hover { background: #e8eefb; color: var(--accent); }
+.toc ul ul a { padding: 4px 12px; color: var(--muted); font-size: 13px; }
+.doc { display: grid; gap: 16px; min-width: 0; } .doc > * { min-width: 0; }
+.doc p { margin: 0 0 12px; max-width: 80ch; } .doc section > ul, .doc ol { margin: 0 0 12px; padding-left: 22px; } .doc section > ul li, .doc ol li { padding: 3px 0; }
+.doc code, .doc pre { font: 13px/1.6 ui-monospace, Menlo, monospace; } .doc code { overflow-wrap: anywhere; }
+.doc pre { margin: 6px 0 12px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+
+#routes h3 { margin: 18px 0 4px; font-size: 14px; }
+.route { border-top: 1px solid var(--line); } .route summary { display: grid; grid-template-columns: 62px minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 12px; padding: 9px 0; cursor: pointer; list-style: none; }
+.route summary::-webkit-details-marker { display: none; } .route summary:hover { background: var(--bg); }
+.route .method { font: 600 12px/1.8 ui-monospace, Menlo, monospace; color: var(--accent); }
+.route .inside { padding: 0 0 14px 74px; } .route .inside p { margin: 0 0 8px; white-space: pre-line; }
+.route table { margin: 4px 0 10px; } .route td:first-child { white-space: nowrap; font-family: ui-monospace, Menlo, monospace; vertical-align: top; padding-right: 14px; }
+.route h4 { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
+
+.format h3 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--ink); font-weight: 600; }
+.format .pattern { font: 600 15px/1.6 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.format ul { list-style: none; margin: 10px 0 0; padding: 0; } .format li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.format.off { opacity: .65; }
+.columns-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; } .columns-form > span { color: var(--ink); }
+textarea { font: 13px/1.6 ui-monospace, Menlo, monospace; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.check { display: flex !important; align-items: center; gap: 8px; color: var(--ink) !important; } .check input { width: 18px; height: 18px; }
+
+@media (max-width: 1100px) {
+  main.page:has(.toc) { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .toc { position: static; } .toc > ul { display: flex; flex-wrap: wrap; gap: 6px; } .toc ul ul { display: none; }
+  .toc a { padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+}
+@media (max-width: 700px) {
+  .route summary { grid-template-columns: 54px minmax(0, 1fr); } .route summary span:last-child { grid-column: 2; }
+  .route .inside { padding-left: 0; } .route table { display: block; overflow-x: auto; }
+  .toc a, .format button { min-height: 44px; align-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { main.page:has(.toc) { scroll-behavior: auto; } }
