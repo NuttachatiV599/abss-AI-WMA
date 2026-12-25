@@ -1,7 +1,7 @@
 // Is this floor plan buildable? Checked on every save of a draft, and again before it is published.
 //
 // Errors stop a publish: the plan could not exist on the real floor, or two cells would share a code.
-// Warnings do not: a rack may stand on an aisle or outside its tape on purpose.
+// Warnings do not: a rack may stand on an aisle or outside its tape on purpose, and machines are drawn roughly.
 
 import { cellsOf, rackCells, type RackCell } from './cells.ts';
 import { codeWithoutSub } from './plan.ts';
@@ -10,9 +10,12 @@ import { locationCenter } from './geometry.ts';
 
 export interface PlacedRack { rack: Rack; template: RackTemplate; zoneCode: string }
 
+/** Tape and aisles are painted; a structure (machine, room, wall) takes the floor; an antenna hangs above it. */
+export type FloorAreaKind = 'zone' | 'aisle' | 'structure' | 'antenna';
+
 export interface FloorArea {
   id: string;
-  kind: 'zone' | 'aisle';
+  kind: FloorAreaKind;
   zoneCode: string | null;
   posXMm: number;
   posYMm: number;
@@ -23,7 +26,7 @@ export interface FloorArea {
 /** An upright box in the warehouse frame, millimetres. */
 export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }
 
-export type LayoutIssueKind = 'outside' | 'overlap' | 'same_bays' | 'bay_range' | 'on_aisle' | 'off_zone';
+export type LayoutIssueKind = 'outside' | 'overlap' | 'same_bays' | 'bay_range' | 'on_aisle' | 'on_structure' | 'off_zone';
 export interface LayoutIssue {
   level: 'error' | 'warning';
   kind: LayoutIssueKind;
@@ -105,7 +108,8 @@ export function checkLayout(
     const tape = areaBoxes.filter((_, k) => areas[k].kind === 'zone' && areas[k].zoneCode === a.zoneCode);
     if (tape.length > 0 && !tape.some((t) => contains(t, a.box))) add('warning', 'off_zone', a.rack.id);
     areas.forEach((area, k) => {
-      if (area.kind === 'aisle' && a.box.z0 <= 0 && collide(a, { box: areaBoxes[k], boxes: [areaBoxes[k]] })) add('warning', 'on_aisle', a.rack.id, area.id);
+      const kind = area.kind === 'aisle' ? 'on_aisle' : area.kind === 'structure' ? 'on_structure' : null;
+      if (kind && a.box.z0 <= 0 && collide(a, { box: areaBoxes[k], boxes: [areaBoxes[k]] })) add('warning', kind, a.rack.id, area.id);
     });
   });
   areas.forEach((area, k) => { if (!contains(whole, areaBoxes[k])) add('error', 'outside', area.id); });

@@ -48,6 +48,8 @@ test('standing on an aisle or off the zone tape is only a warning', () => {
   assert.deepEqual(kinds([place('a', 1, 0, 0)], [tape]), []);
   assert.deepEqual(kinds([place('a', 1, 100, 0)], [tape]), ['warning:off_zone:a']);
   assert.deepEqual(kinds([place('a', 1, 0, 0)], [area({})]), ['warning:on_aisle:a,a1']);
+  assert.deepEqual(kinds([place('a', 1, 0, 0)], [area({ kind: 'structure' })]), ['warning:on_structure:a,a1']);
+  assert.deepEqual(kinds([place('a', 1, 0, 0)], [area({ kind: 'antenna' })]), [], 'an antenna hangs above the goods');
 });
 
 test('moving a rack keeps every cell and reports it as moved; a new layout version alone does not', () => {

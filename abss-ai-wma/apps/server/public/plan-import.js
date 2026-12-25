@@ -35,13 +35,14 @@ export function openPlanImport() {
   }
 
   function review(plan) {
-    const { warehouse: w, zones, templates, racks } = plan;
+    const { warehouse: w, zones, templates, areas, racks } = plan;
+    const antennas = areas.filter((a) => a.kind === 'antenna').length;
     const cells = new Map(templates.map((t) => [t.code, t.bayWidthsMm.length * t.levelHeightsMm.length * (t.rows ?? 1)]));
     const placed = (code) => racks.filter((r) => r.template === code).length;
     dialog.innerHTML = `<h2>${esc(w.name)} <span class="chip">${esc(w.code)}</span></h2>
       <div class="floor-preview">${drawFloor(w.widthMm, w.lengthMm)}</div>
       <p>โซน: ${zones.map((z) => esc(`${z.code} · ${z.name}`)).join(', ')}</p>
-      <ul>${templates.map((t) => `<li><b>${esc(t.code)}</b> ${fmt(placed(t.code))} จุด × ${fmt(cells.get(t.code))} ช่อง ช่องละ ${fmt(t.capacityQty)} ${esc(t.capacityUom)}</li>`).join('')}</ul>
+      <ul>${templates.map((t) => `<li><b>${esc(t.code)}</b> ${fmt(placed(t.code))} จุด × ${fmt(cells.get(t.code))} ช่อง ช่องละ ${fmt(t.capacityQty)} ${esc(t.capacityUom)}</li>`).join('')}${antennas ? `<li>เสาอากาศ RFID ${fmt(antennas)} จุด</li>` : ''}</ul>
       <p class="msg err" role="alert"></p>
       <div class="dialog-actions"><button type="button" class="ghost" data-cancel>ยกเลิก</button><button type="button" data-save>นำเข้าและเปิดผัง</button></div>`;
     cancel();

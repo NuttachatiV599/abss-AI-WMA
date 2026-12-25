@@ -10,7 +10,11 @@ const plan = {
   warehouse: { code: 'PLAN1', name: 'จากแบบแปลน', widthMm: 20_000, lengthMm: 12_000, heightMm: 6000 },
   zones: [{ code: 'F1', name: 'On Floor', zoneType: 'bulk' }],
   templates: [{ code: 'BLOCK-2X2', rackType: 'floor_bulk', bayWidthsMm: [1200, 1200], levelHeightsMm: [1200], depthMm: 1200, rows: 2, capacityQty: 48, capacityUom: 'CAN', maxStackLayers: 3 }],
-  areas: [{ kind: 'zone', zone: 'F1', posXMm: 1000, posYMm: 1000, widthMm: 8000, lengthMm: 4000 }],
+  areas: [
+    { kind: 'zone', zone: 'F1', posXMm: 1000, posYMm: 1000, widthMm: 8000, lengthMm: 4000 },
+    { kind: 'structure', name: 'เครื่องจักร', posXMm: 12_000, posYMm: 1000, widthMm: 6000, lengthMm: 3000, heightMm: 2500 },
+    { kind: 'antenna', name: 'F1-A1', posXMm: 3050, posYMm: 3050, widthMm: 300, lengthMm: 300, heightMm: 1900 },
+  ],
   racks: [
     { zone: 'F1', template: 'BLOCK-2X2', rowNo: 1, posXMm: 2000, posYMm: 2000 },
     { zone: 'F1', template: 'BLOCK-2X2', rowNo: 3, posXMm: 5000, posYMm: 2000 },
@@ -26,7 +30,7 @@ after(close);
 
 test('a bad file leaves nothing behind', async () => {
   assert.equal((await send(plan, 'operator@test.local')).status, 403);
-  for (const bad of [{ format: 'x' }, { racks: undefined }, { zones: [null] }, { racks: [{ ...plan.racks[0], zone: 'Z9' }] }, { racks: [{ ...plan.racks[0], template: 'NONE' }] }]) {
+  for (const bad of [{ format: 'x' }, { racks: undefined }, { areas: [{ ...plan.areas[1], kind: 'wall' }] }, { areas: [{ ...plan.areas[2], heightMm: -1 }] }, { zones: [null] }, { racks: [{ ...plan.racks[0], zone: 'Z9' }] }, { racks: [{ ...plan.racks[0], template: 'NONE' }] }]) {
     assert.equal((await send({ ...plan, ...bad })).status, 400, JSON.stringify(bad));
   }
   assert.ok(!(await call('GET', '/api/warehouses')).body.some((w: any) => w.code === 'PLAN1'));
@@ -48,6 +52,9 @@ test('file → draft → corrected file → published cells', async () => {
   const cells = (await call('GET', `${url}/scene`)).body.locations;
   cells.sort((a: any, b: any) => a.code.localeCompare(b.code));
   assert.deepEqual(cells.map((l: any) => [l.code, Number(l.capacity_qty), l.max_stack_layers]), ['F1-01-01', 'F1-01-02', 'F1-02-01', 'F1-02-02'].map((c) => [c, 48, 3]));
+
+  const { areas } = (await call('GET', `${url}/scene`)).body;
+  assert.deepEqual(areas.map((a: any) => [a.kind, a.name, a.height_mm]).sort(), [['antenna', 'F1-A1', 1900], ['structure', 'เครื่องจักร', 2500], ['zone', '', 0]]);
 
   const late = await send(plan);
   assert.equal(late.status, 409);

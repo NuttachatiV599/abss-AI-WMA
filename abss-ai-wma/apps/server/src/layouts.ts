@@ -3,7 +3,7 @@
 
 import {
   checkLayout, generateLocations, isValidZone, movedLocations, planRegeneration,
-  type CellFilter, type FloorArea, type LayoutIssue, type LayoutIssueKind, type PlacedRack, type RegenerationPlan, type StoredLocation,
+  type CellFilter, type FloorArea, type FloorAreaKind, type LayoutIssue, type LayoutIssueKind, type PlacedRack, type RegenerationPlan, type StoredLocation,
 } from '../../../packages/location-core/src/index.ts';
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
@@ -24,6 +24,7 @@ const ISSUE_TH: Record<LayoutIssueKind, string> = {
   same_bays: 'ใช้โซน แถว และเลขช่องซ้ำกัน รหัส Location จะชนกัน',
   bay_range: 'เลขแถวหรือเลขช่องเกิน 99',
   on_aisle: 'ขวางทางเดิน',
+  on_structure: 'ทับสิ่งกีดขวาง',
   off_zone: 'อยู่นอกเส้นโซนของตัวเอง',
 };
 
@@ -35,7 +36,8 @@ interface DraftInput {
   areas?: AreaInput[];
 }
 interface RackInput { id: string; zoneId: string; templateId: string; rowNo: number; bayStart: number; posXMm: number; posYMm: number; posZMm: number; rotationDeg: number; cellFilter?: CellFilter | null }
-interface AreaInput { id: string; kind: 'zone' | 'aisle'; zoneId: string | null; name: string; posXMm: number; posYMm: number; widthMm: number; lengthMm: number }
+interface AreaInput { id: string; kind: FloorAreaKind; zoneId: string | null; name: string; posXMm: number; posYMm: number; widthMm: number; lengthMm: number; heightMm?: number }
+const AREA_TH: Record<FloorAreaKind, string> = { zone: 'เส้นโซน', aisle: 'ทางเดิน', structure: 'สิ่งกีดขวาง', antenna: 'เสาอากาศ' };
 
 // ───────────────────────── read ─────────────────────────
 
@@ -72,7 +74,7 @@ async function loadDocument(tx: Tx, layoutId: string): Promise<{ racks: RackInpu
   const racks = (await tx.query('SELECT * FROM racks WHERE layout_id = $1 ORDER BY row_no, bay_start, id', [layoutId])).rows
     .map((r) => ({ ...toRack(r), zoneId: r.zone_id, templateId: r.template_id }));
   const areas = (await tx.query('SELECT * FROM floor_areas WHERE layout_id = $1 ORDER BY kind DESC, id', [layoutId])).rows
-    .map((a) => ({ id: a.id, kind: a.kind, zoneId: a.zone_id, name: a.name, posXMm: a.pos_x_mm, posYMm: a.pos_y_mm, widthMm: a.width_mm, lengthMm: a.length_mm }));
+    .map((a) => ({ id: a.id, kind: a.kind, zoneId: a.zone_id, name: a.name, posXMm: a.pos_x_mm, posYMm: a.pos_y_mm, widthMm: a.width_mm, lengthMm: a.length_mm, heightMm: a.height_mm }));
   return { racks, areas };
 }
 
@@ -105,7 +107,7 @@ const floorOf = (warehouse: any) => ({ widthMm: warehouse.width_mm, lengthMm: wa
 function placementNames(placed: PlacedRack[], areas: FloorArea[]): Map<string, string> {
   return new Map([
     ...placed.map(({ rack, zoneCode }) => [rack.id, `แถว ${zoneCode}-${String(rack.rowNo).padStart(2, '0')}`] as const),
-    ...areas.map((a) => [a.id, a.kind === 'zone' ? `เส้นโซน ${a.zoneCode}` : 'ทางเดิน'] as const),
+    ...areas.map((a) => [a.id, a.kind === 'zone' ? `เส้นโซน ${a.zoneCode}` : AREA_TH[a.kind]] as const),
   ]);
 }
 
@@ -269,11 +271,12 @@ function cellFilter(f: CellFilter | null | undefined): CellFilter | null {
 }
 
 function parseArea(a: AreaInput) {
-  if (a?.kind !== 'zone' && a?.kind !== 'aisle') throw httpError(400, 'area kind must be zone or aisle');
+  if (!Object.hasOwn(AREA_TH, a?.kind ?? '')) throw httpError(400, `area kind must be one of ${Object.keys(AREA_TH).join(', ')}`);
   return {
     id: uuid(a.id), kind: a.kind, zone_id: a.kind === 'zone' ? uuid(a.zoneId) : null, name: String(a.name ?? '').trim().slice(0, 80),
     pos_x_mm: position(a.posXMm), pos_y_mm: position(a.posYMm),
     width_mm: whole(a.widthMm, 1, 1_000_000, 'ความกว้าง'), length_mm: whole(a.lengthMm, 1, 1_000_000, 'ความยาว'),
+    height_mm: whole(a.heightMm ?? 0, 0, 60_000, 'ความสูง (มม.) '),
   };
 }
 

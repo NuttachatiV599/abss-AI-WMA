@@ -130,7 +130,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          JOIN zones z ON z.id = r.zone_id JOIN rack_templates t ON t.id = r.template_id
         WHERE l.warehouse_id = $1 ORDER BY z.code, r.row_no`, [wh.id])).rows;
     const areas = (await tx.query(
-      `SELECT a.id, a.kind, a.name, z.code AS zone_code, a.pos_x_mm, a.pos_y_mm, a.width_mm, a.length_mm
+      `SELECT a.id, a.kind, a.name, z.code AS zone_code, a.pos_x_mm, a.pos_y_mm, a.width_mm, a.length_mm, a.height_mm
          FROM floor_areas a JOIN layouts l ON l.id = a.layout_id AND l.status = 'published'
          LEFT JOIN zones z ON z.id = a.zone_id WHERE l.warehouse_id = $1`, [wh.id])).rows;
     const locations = (await tx.query(

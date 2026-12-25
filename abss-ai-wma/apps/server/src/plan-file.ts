@@ -3,6 +3,7 @@
 //
 // The file names things by their codes, as people do; the ids are made here.
 
+import type { FloorAreaKind } from '../../../packages/location-core/src/index.ts';
 import type { Tx } from './db.ts';
 import { httpError } from './errors.ts';
 import { addZone, saveDraft } from './layouts.ts';
@@ -19,7 +20,7 @@ interface PlanFile {
   warehouse?: WarehouseInput;
   zones?: { code?: string; name?: string; zoneType?: string }[];
   templates?: TemplateInput[];
-  areas?: { kind: 'zone' | 'aisle'; zone?: string; name?: string; posXMm: number; posYMm: number; widthMm: number; lengthMm: number }[];
+  areas?: { kind: FloorAreaKind; zone?: string; name?: string; posXMm: number; posYMm: number; widthMm: number; lengthMm: number; heightMm?: number }[];
   racks?: { zone: string; template: string; rowNo: number; bayStart?: number; posXMm: number; posYMm: number; posZMm?: number; rotationDeg?: number }[];
 }
 
@@ -43,7 +44,7 @@ export async function importPlan(tx: Tx, file: PlanFile, actor: string) {
     revision: draft?.revision ?? null,
     areas: areas.map((a) => ({
       id: crypto.randomUUID(), kind: a.kind, zoneId: a.kind === 'zone' ? pick(zoneIds, a.zone, 'โซน') : null, name: a.name ?? '',
-      posXMm: a.posXMm, posYMm: a.posYMm, widthMm: a.widthMm, lengthMm: a.lengthMm,
+      posXMm: a.posXMm, posYMm: a.posYMm, widthMm: a.widthMm, lengthMm: a.lengthMm, heightMm: a.heightMm ?? 0,
     })),
     racks: racks.map((r) => ({
       id: crypto.randomUUID(), zoneId: pick(zoneIds, r.zone, 'โซน'), templateId: pick(templateIds, r.template, 'แบบช่อง'),
