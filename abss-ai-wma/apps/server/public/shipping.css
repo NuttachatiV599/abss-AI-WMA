@@ -1,0 +1,46 @@
+/* Packing and shipping. Tables come from orders.css, .mono and the camera from phone.css. */
+.block { margin-top: 28px; } .block:first-child { margin-top: 0; } .block > h2 { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+.block summary { cursor: pointer; color: var(--accent); margin-bottom: 10px; }
+.orders .who-to { min-width: 180px; max-width: 340px; overflow-wrap: anywhere; }
+.orders .add-tracking { padding: 3px 12px; font-size: 13px; }
+#msg a.button { padding: 3px 14px; margin-left: 8px; }
+.camera { display: grid; place-items: center; padding: 6px 12px; }
+textarea { font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+
+/* the packing table: what was picked on the left, the packages on the right */
+#packing { max-width: 1180px; } #packing h2.big { font-size: 20px; } #packing .page-head p { margin: 4px 0 0; }
+.bench { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.bench .msg { min-height: 1.5em; margin: 6px 0; }
+.to-pack { padding: 12px 0; border-top: 1px solid var(--line); }
+.to-pack .top { display: flex; justify-content: space-between; gap: 12px; } .to-pack .num { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.to-pack .top > div:first-child { min-width: 0; overflow-wrap: anywhere; } .to-pack .over { color: var(--danger); } .all-in .num { color: var(--found); }
+.put { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; } .put button { padding: 4px 12px; font-size: 13px; }
+.divide { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); } .divide input { width: 76px; text-align: right; }
+
+.packages-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; } .packages-head h2 { margin: 0; }
+#packages { display: grid; gap: 10px; max-height: 62vh; overflow: auto; padding: 2px; }
+.package { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; } .package.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } .package p { margin: 6px 0 0; }
+.package-head { display: grid; grid-template-columns: minmax(70px, 1fr) 122px 134px 28px; align-items: center; gap: 8px; } .package-head .link { font-family: inherit; font-size: 15px; text-align: left; }
+.weight { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } .weight input { min-width: 0; text-align: right; }
+.packed-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px 28px; align-items: center; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; } .packed-line input { text-align: right; }
+.package .remove { padding: 4px 0; background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1.3; } .package .remove:hover { color: var(--danger); }
+.to-whom { grid-column: 1 / -1; grid-template-columns: 2fr 1fr; } .to-whom h2, .to-whom .wide { grid-column: 1 / -1; } .to-whom h2 { margin: 0; }
+.finish { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin: 16px 0 24px; } .finish .msg { flex: 1; text-align: right; }
+
+/* onto the truck */
+.load fieldset { border: 0; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0; } .load legend { float: left; width: 100%; padding: 0; margin-bottom: 6px; } .load fieldset > div { clear: both; display: flex; flex-wrap: wrap; gap: 6px; }
+.form .load label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); cursor: pointer; } .load label:has(:checked) { background: #e3f5e9; border-color: var(--found); }
+.load input { width: 17px; height: 17px; margin: 0; accent-color: var(--found); } .load.rows { max-height: 32vh; }
+.form .check { display: flex; align-items: center; gap: 8px; color: var(--ink); } .check input { width: 18px; height: 18px; }
+dialog .msg:empty, #unchecked:empty { display: none; } #unchecked { margin: 0; }
+
+@media (max-width: 900px) {
+  .bench { grid-template-columns: minmax(0, 1fr); } #packages { max-height: none; }
+  #packing button, #packing input, #packing select, .form .add-line > * { min-height: 44px; }
+  .package .remove { min-width: 28px; } .form .load label { min-height: 40px; }
+}
+@media (max-width: 560px) {
+  .package-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; } .package-head .link { grid-column: 1 / 3; } .package-head .remove { grid-area: 1 / 3; }
+  .to-whom { grid-template-columns: minmax(0, 1fr); } .finish { flex-wrap: wrap; } .finish .msg { flex-basis: 100%; text-align: left; } .finish button { flex: 1; }
+  .page-head { flex-wrap: wrap; } .divide { flex-wrap: wrap; }
+}

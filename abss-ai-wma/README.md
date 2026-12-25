@@ -87,6 +87,14 @@ What the app does today:
   order closes when its last zone is. **ของไม่ครบ** at a stop: what is not there goes on hold for the manager (QC page) and FIFO finds the goods in another cell.
   What is nowhere waits as a new order that names the first one. Cancelling a round lets go of what was not picked yet. **รับโซนนี้** tells the others who walks
   a zone; it is not a lock. Orders in a round cannot be edited.
+- **Packing and shipping** (`/shipping.html`, `src/shipping.ts`; พนักงานคลัง and up): a picked order waits here until its goods are in packages (box, pallet or
+  loose). Each scan puts one unit, or the pack its barcode names, into the current package; something that was not picked, or too much of it, is refused.
+  **แบ่งชิ้นละ** divides a pile over boxes or pallets of the same size. **แพ็กเสร็จ** is accepted only when the packages hold exactly what the ledger says was picked.
+  Every package has a label (`/shipping-print.html`: 100 × 150 mm, or four on an A4) with the recipient, "2/3" and a QR of `<warehouse>/PICK-<no>/<package>`.
+  **ส่งขึ้นรถ** hands one or more packed orders to a carrier: scanning the labels ticks what goes onto the truck and names a package that belongs elsewhere; what
+  was not ticked is said, not blocked. Each order gets a delivery note with its Lots and room for three signatures. The tracking number can be added later and
+  opens the carrier's page when the carrier has a tracking link. A manager can cancel a shipment; its orders stay packed. **ไม่ต้องส่ง** takes an order that
+  nobody ships off the list. None of this changes stock. No carrier is connected by API: the carrier list (**ขนส่ง**, หัวหน้าคลัง) holds names, phones and links.
 - **What to move first** (`src/in-front.ts`): pick orders, FIFO picks and the cell detail name the floor stacks standing in front of the wanted one, in the order
   to move them and with how much is on them; they are violet on the 3D floor. The way in is worked out from the plan: an aisle drawn within 60 cm of
   a block is the side people come from; without one, every side of the block with 60 cm of open floor is, and the way with the least to move is taken.
@@ -296,6 +304,12 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | POST | `/api/warehouses/:id/orders/:orderId/pick` | `{ save, plan }`: the walk for the whole order, or take it |
 | GET · POST · DELETE | `/api/warehouses/:id/rounds` · `/rounds/:roundId` | Open pick rounds; `{ orderIds, note, save, plan }`: what a round comes to, or start it; cancel it |
 | GET | `/api/warehouses/:id/rounds/:roundId/zones/:zone` | What is left of one zone, as a walk; `POST …/take` says who walks it, `…/pick` (`{ plan }`) takes it, `…/missing` (`{ plan, balanceId, found }`) reports goods that are not there |
+| GET | `/api/warehouses/:id/shipping` | Orders to pack, packed ones, the latest shipments, earlier recipients and the carriers |
+| GET · PUT | `/api/warehouses/:id/packings/:orderId` | What was picked and how it is packed; replace the packing: `{ revision, recipient, address, phone, carrierId, packages: [{ kind, weightKg, lines: [{ sku, qty }] }], done }` in base units |
+| POST | `/api/warehouses/:id/packings/:orderId/reopen` · `/skip` | `{ revision }`: back to the packing table; `{ revision, skip }`: not to be shipped, or after all |
+| POST | `/api/warehouses/:id/shipments` | `{ orders: [{ id, revision }], carrierId, plate, driver, trackingNo, note, checked }`: a carrier takes these orders |
+| GET · PUT · DELETE | `/api/warehouses/:id/shipments/:shipmentId` | One shipment with its orders; change the truck's details (`revision`); cancel it |
+| GET · POST · PUT | `/api/carriers` · `/api/carriers/:id` | The company's carriers: `{ name, phone, trackingUrl, active }` |
 | GET · POST | `/api/warehouses/:id/purchases` | Open and recently closed purchase orders with what has arrived; write one: `{ code, supplier, expectedDate, inspect, note, lines: [{ sku, qty, uom }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/purchases/:orderId` | One order and its deliveries; replace it (`revision`); cancel it while nothing has come |
 | POST | `/api/warehouses/:id/purchases/:orderId/receive` | `{ rows: [{ lineId, qty, uom, lotNo, expiryDate, condition, toCode }], refDoc, avoid, save, plan }`: the cells for a delivery, or put it there |
@@ -322,4 +336,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-Sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Carrier APIs, noting that a shipment was delivered, sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

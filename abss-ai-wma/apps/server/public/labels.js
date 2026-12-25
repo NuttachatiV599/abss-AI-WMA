@@ -2,14 +2,10 @@
 // The code on a label is the Location code and nothing else, which is what the phone page and hand scanners read.
 
 import { $, api, esc, fmt } from './common.js';
+import { encode } from './encoder.js';
 import { cellText, drawSheets, LIMITS, PAPERS, SIZES } from './label.js';
 import { openPage } from './shell.js';
 
-const VENDOR = '/vendor/zxing';
-const FORMATS = {
-  qr: { format: 'QRCode', options: 'ecLevel=Q' }, // still reads with a quarter of it worn off
-  code128: { format: 'Code128' },
-};
 const HINTS = {
   a4: 'ในหน้าต่างพิมพ์ เลือก A4 แนวตั้ง และขนาดจริง 100% แล้วตัดตามเส้นประ',
   roll: 'ในหน้าต่างพิมพ์ เลือกเครื่องพิมพ์ฉลาก ตั้งขนาดกระดาษให้ตรงกับป้าย และขนาดจริง 100%',
@@ -69,25 +65,6 @@ function readChoices() {
 }
 
 // ───────────────────────── drawing ─────────────────────────
-let encoder = null;
-function loadEncoder() {
-  encoder ??= import(`${VENDOR}/es/writer/index.js`).then(async (zxing) => {
-    await zxing.prepareZXingModule({ overrides: { locateFile: () => `${VENDOR}/writer/zxing_writer.wasm` }, fireImmediately: true });
-    return zxing;
-  }).catch((e) => { encoder = null; throw new Error('โหลดตัวสร้างโค้ดไม่ได้ ตรวจสัญญาณ แล้วโหลดหน้าใหม่', { cause: e }); });
-  return encoder;
-}
-const symbols = new Map();
-async function encode(code, kind) {
-  const key = `${kind} ${code}`;
-  if (!symbols.has(key)) {
-    const { symbol, error } = await (await loadEncoder()).writeBarcode(code, FORMATS[kind]);
-    if (error) throw new Error(`สร้างโค้ดของ ${code} ไม่ได้ (${error})`);
-    symbols.set(key, symbol);
-  }
-  return symbols.get(key);
-}
-
 const FONT = '600 100px "IBM Plex Sans Thai"';
 const widths = new Map();
 function measure(text) {

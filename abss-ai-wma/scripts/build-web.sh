@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Collects what the browser loads into dist/web, for Cloudflare Worker assets:
 # the pages (apps/server/public), the two three.js files the 3D twin imports, and the barcode
-# reader (scanner.js) and writer (labels.js).
+# reader (scanner.js) and writer (encoder.js).
 # On Node, main.ts serves the same paths straight from public/ and node_modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."

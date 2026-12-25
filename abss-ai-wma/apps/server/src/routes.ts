@@ -17,6 +17,7 @@ import { lockArrivals, putAway } from './putaway.ts';
 import { cellEdits, cellsNow, editCell, editChoices, mergeCells, restoreCell, splitCell } from './site-edits.ts';
 import { cancelPurchase, closePurchase, createPurchase, getPurchase, listPurchases, receivePurchase, updatePurchase } from './purchases.ts';
 import { decide, listHeld } from './quality.ts';
+import { cancelShipment, createCarrier, createShipment, getPacking, getShipment, listCarriers, listShipping, reopenPacking, savePacking, skipShipping, updateCarrier, updateShipment } from './shipping.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
@@ -67,6 +68,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/cycle_count_cells_one_open/, 'มีช่องที่คนอื่นเพิ่งเปิดใบนับไป โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
+  [/carriers_tenant_id_name_key/, 'มีขนส่งชื่อนี้อยู่แล้ว'],
   [/sites_tenant_id_name_key/, 'มีไซต์ชื่อนี้อยู่แล้ว'],
   [/^location .* is in a warehouse of another site/, 'ช่องปลายทางไม่ได้อยู่ในไซต์เดียวกัน'],
   [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
@@ -276,6 +278,21 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.post(`${zonePath}/take`, (c) => reply(c, 'operator', (tx, me) => takeZone(tx, ...zoneOf(c), me.email)));
   app.post(`${zonePath}/pick`, (c) => reply(c, 'operator', async (tx, me) => pickZone(tx, ...zoneOf(c), await body(c), me.email)));
   app.post(`${zonePath}/missing`, (c) => reply(c, 'operator', async (tx, me) => reportMissing(tx, ...zoneOf(c), await body(c), me.email)));
+
+  // ───────────── packing and shipping: picked order → packages → a carrier takes them ─────────────
+  app.get('/api/warehouses/:id/shipping', (c) => reply(c, 'operator', (tx) => listShipping(tx, uuidParam(c, 'id'))));
+  const packing = '/api/warehouses/:id/packings/:orderId';
+  app.get(packing, (c) => reply(c, 'operator', (tx) => getPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put(packing, (c) => reply(c, 'operator', async (tx, me) => savePacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post(`${packing}/reopen`, (c) => reply(c, 'operator', async (tx, me) => reopenPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post(`${packing}/skip`, (c) => reply(c, 'operator', async (tx, me) => skipShipping(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/shipments', (c) => reply(c, 'operator', async (tx, me) => createShipment(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'operator', (tx) => getShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'))));
+  app.put('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'operator', async (tx, me) => updateShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'manager', (tx, me) => cancelShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), me.email)));
+  app.get('/api/carriers', (c) => reply(c, 'operator', listCarriers));
+  app.post('/api/carriers', (c) => reply(c, 'manager', async (tx, me) => createCarrier(tx, await body(c), me.email)));
+  app.put('/api/carriers/:id', (c) => reply(c, 'manager', async (tx, me) => updateCarrier(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── purchase orders: written (manager) → received, one delivery at a time (operator) ─────────────
   app.get('/api/warehouses/:id/purchases', (c) => reply(c, 'operator', (tx) => listPurchases(tx, uuidParam(c, 'id'))));
