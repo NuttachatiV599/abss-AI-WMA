@@ -21,7 +21,7 @@ async function loadTemplates() {
         <label>จำนวนแถว <input name="rows" type="number" min="1" max="50" value="${t.rows}" required></label>
         <label>ระยะห่างระหว่างแถว (มม.) <input name="rowGap" type="number" min="0" max="20000" value="${t.row_gap_mm}" required></label>
       </div>` : ''}
-      <button class="need-manager" ${t.tenant_id ? '' : 'disabled'}>บันทึก และอัปเดต Rack ที่ใช้อยู่ทันที</button>
+      <button data-need="layout" ${t.tenant_id ? '' : 'disabled'}>บันทึก และอัปเดต Rack ที่ใช้อยู่ทันที</button>
       <p class="msg" role="status"></p>
     </form>`).join('');
   for (const form of document.querySelectorAll('.tpl')) {

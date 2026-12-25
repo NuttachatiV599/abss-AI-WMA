@@ -99,7 +99,7 @@ test('one truck takes several orders or none; its tracking number may come later
   const [listed] = (await ok('GET', 'shipping')).shipments;
   assert.deepEqual([listed.no, listed.orders.map((o: any) => o.packages)], [ship.no, [1, 1]]);
 
-  await refused(403, /หัวหน้าคลัง/, 'DELETE', `shipments/${ship.id}`);
+  await refused(403, /คุมงานจัดส่ง/, 'DELETE', `shipments/${ship.id}`);
   await ok('DELETE', `shipments/${ship.id}`, undefined, MANAGER);
   await refused(409, /ถูกยกเลิกแล้ว/, 'DELETE', `shipments/${ship.id}`, undefined, MANAGER);
   const after = await ok('GET', 'shipping');

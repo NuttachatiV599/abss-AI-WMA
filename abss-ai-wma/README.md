@@ -46,7 +46,7 @@ Try the Worker locally against your own Postgres: `npm run cf:dev` (uses `localC
 What the app does today:
 
 - **One frame on every page** (`public/shell.js`): menu on the left, narrowed to icons with ☰, or sliding in on a phone.
-  It shows only what the role may open. A new page = an HTML file, `await openPage('<id>')`, and one line in `NAV`.
+  It shows only what the person may open; anything else on a page that needs a right carries `data-need="<right>"`, and scripts ask `can('<right>')`. A new page = an HTML file, `await openPage('<id>')`, and one line in `NAV`.
 
 - **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
@@ -171,15 +171,19 @@ What the app does today:
   สต็อกตั้งต้น reads, so it can bring the stock back. The page shows who last downloaded it and says so when nobody did today. Movements on paper are
   typed in afterwards on รับ / เบิก / โอน. Signing out removes the copies from the device. Needs https (or localhost).
 
-- **History** (`/history.html`, หัวหน้าคลัง and up): who did what, when, and what it was before, for the whole company in one list: goods in and out, documents, counts,
+- **History** (`/history.html`, หัวหน้าคลัง and up by default): who did what, when, and what it was before, for the whole company in one list: goods in and out, documents, counts,
   layouts, products and, for admins only, who was given or lost which role. What one press of a button wrote is one entry (a receipt into eight cells, an import of 500 products).
   Filter by words, subject, warehouse, person and days (Thai time); the filters are in the URL; **ดาวน์โหลด Excel** takes up to about 10,000 rows. Nobody can edit or delete history through the
   app: `awm_app` has no right to. Not in it: each save of a layout draft (its start and its publishing are), half-finished packing, corrected numbers on an open count sheet, looking, and logging in.
 
+- **Rights per person** (`/people.html`, **ปรับสิทธิ์**): a role is a set of defaults, and an admin ticks or unticks single rights for one person. Only the differences from the role are
+  stored, so **กลับไปใช้ค่าเริ่มต้น** clears them, and a new role starts from its own defaults. The rights are one list, `public/roles.js`: the check boxes, the menu, the buttons and the API
+  (`reply(c, '<right>', …)` in `routes.ts`) all follow it. Managing people cannot be ticked: it takes the admin role, in the database too. Every change is in the history.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
-  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้และสิทธิ์** page: add people by email, change roles).
+  (+ edit cells, templates and the layout) < ผู้ดูแลระบบ `admin` (+ the **ผู้ใช้และสิทธิ์** page: add people by email, change roles and rights).
   Someone who belongs to several companies switches at the top of the menu. Platform admins (`AWM_ADMIN_EMAILS`)
   can also create companies with their first admin. An email that passes Access but was never added sees
   "ยังไม่มีสิทธิ์ใช้งาน", and nothing else.
@@ -226,7 +230,8 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
-| `public/roles.js`, `db/tests/roles.test.ts` | What each role may do: the table on the people page, and the list every API route is tested against. A new route goes in it |
+| `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
+| `db/migrations/020_member_rights.sql` | What one person has more or less than their role (`memberships.allow`, `deny`) |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |

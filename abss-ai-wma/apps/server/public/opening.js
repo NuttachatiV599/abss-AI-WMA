@@ -3,7 +3,7 @@
 
 import { $, api, esc } from './common.js';
 import { openImport } from './opening-import.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 
 const CELLS_SHOWN = 100;
 const state = { warehouse: null, count: null, confirmed: [], filter: 'all', shown: CELLS_SHOWN };
@@ -46,7 +46,7 @@ function renderLines() {
     return words.every((w) => hay.includes(w));
   });
   const cells = Map.groupBy ? Map.groupBy(found, (l) => l.code) : found.reduce((m, l) => m.set(l.code, [...(m.get(l.code) ?? []), l]), new Map());
-  $('#lines').innerHTML = found.length === 0 ? '' : `<thead><tr><th>สินค้า</th><th>Lot / วันที่</th><th class="num">ในไฟล์</th><th>นับได้</th><th>ผล</th><th class="need-manager"></th></tr></thead>
+  $('#lines').innerHTML = found.length === 0 ? '' : `<thead><tr><th>สินค้า</th><th>Lot / วันที่</th><th class="num">ในไฟล์</th><th>นับได้</th><th>ผล</th><th data-need="count_manage"></th></tr></thead>
     ${[...cells].slice(0, state.shown).map(([code, lines]) => `<tbody data-cell="${esc(code)}">
       <tr class="cell"><th colspan="6" scope="rowgroup"><span class="code">${esc(code)}</span>${exactButton(lines)}</th></tr>
       ${lines.map(lineRow).join('')}</tbody>`).join('')}`;
@@ -55,19 +55,19 @@ function renderLines() {
 }
 
 /** One tap when a whole cell is right; a single line has its own button already. */
-const exactButton = (lines) => (lines.filter((l) => l.counted === null).length > 1 ? '<button type="button" class="ghost" data-exact-cell>ตรงทั้งช่อง</button>' : '');
+const exactButton = (lines) => (lines.filter((l) => l.counted === null).length > 1 ? '<button type="button" class="ghost" data-need="count" data-exact-cell>ตรงทั้งช่อง</button>' : '');
 
 const lineRow = (l) => `<tr class="line" data-line="${l.id}">
   <td class="goods"><span class="sku">${esc(l.sku)}</span><div class="muted small">${esc(l.name)}</div></td>
   <td class="lot">${esc(l.lotNo || '–')}<div class="muted small">${[l.receivedDate && `รับ ${l.receivedDate}`, l.expiryDate && `หมดอายุ ${l.expiryDate}`].filter(Boolean).join(' · ')}</div></td>
   <td class="num expected">${l.expected ? `${qty(l.expected)} ${esc(l.uom)}` : 'ไม่มีในไฟล์'}</td>
-  <td class="count"><label><input type="number" min="0" step="any" inputmode="decimal" value="${l.counted ?? ''}" aria-label="นับได้ ${esc(`${l.code} ${l.sku} ${l.lotNo}`)}">${esc(l.uom)}</label></td>
+  <td class="count"><label><input type="number" ${can('count') ? '' : 'disabled'} min="0" step="any" inputmode="decimal" value="${l.counted ?? ''}" aria-label="นับได้ ${esc(`${l.code} ${l.sku} ${l.lotNo}`)}">${esc(l.uom)}</label></td>
   <td class="result" aria-live="polite">${resultOf(l)}</td>
-  <td class="remove-cell need-manager"><button type="button" class="remove" aria-label="เอา ${esc(`${l.sku} ใน ${l.code}`)} ออกจากใบนับ">×</button></td></tr>`;
+  <td class="remove-cell" data-need="count_manage"><button type="button" class="remove" aria-label="เอา ${esc(`${l.sku} ใน ${l.code}`)} ออกจากใบนับ">×</button></td></tr>`;
 
 function resultOf(l) {
   const problem = l.problem ? `<div class="err small">${esc(l.problem)}</div>` : '';
-  if (l.counted === null) return `<button type="button" class="ghost" data-exact>ตรงตามไฟล์</button>${problem}`;
+  if (l.counted === null) return `<button type="button" class="ghost" data-need="count" data-exact>ตรงตามไฟล์</button>${problem}`;
   const diff = Math.round((l.counted - l.expected) * 1000) / 1000;
   return `${diff === 0 ? '<span class="ok">✓ ตรง</span>' : `<span class="diff">${diff > 0 ? `เกิน ${qty(diff)}` : `ขาด ${qty(-diff)}`}</span>`}${problem}`;
 }
@@ -235,5 +235,6 @@ const page = await openPage('opening');
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า <a href="/warehouses.html">เพิ่มคลังก่อน</a>', false);
 else if (page) {
   state.warehouse = page.warehouse;
+  $('#start .wait').hidden = can('count_manage');
   reload().catch((e) => say(`โหลดใบนับไม่ได้: ${esc(e.message)}`, false));
 }

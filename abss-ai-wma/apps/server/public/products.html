@@ -21,7 +21,7 @@
         <input id="filter" type="search" placeholder="ค้นหา SKU, ชื่อ, หมวด หรือบาร์โค้ด" aria-label="ค้นหาสินค้า" hidden>
         <span id="count" class="muted" role="status"></span>
       </div>
-      <div class="page-actions need-manager">
+      <div class="page-actions" data-need="products">
         <button type="button" id="import" class="ghost">นำเข้าจาก Excel</button>
         <button type="button" id="add">+ เพิ่มสินค้า</button>
       </div>
@@ -30,7 +30,7 @@
     <div class="table-wrap"><table id="list"></table></div>
     <section id="none" class="none" hidden>
       <h2>ยังไม่มีสินค้า</h2>
-      <p class="need-manager">เพิ่มทีละรายการ หรือนำเข้าทั้งหมดจากไฟล์ Excel แล้วจึงรับของเข้าคลังได้</p>
+      <p data-need="products">เพิ่มทีละรายการ หรือนำเข้าทั้งหมดจากไฟล์ Excel แล้วจึงรับของเข้าคลังได้</p>
     </section>
   </main>
 

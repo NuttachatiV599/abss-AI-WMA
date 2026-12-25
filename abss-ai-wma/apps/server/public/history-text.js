@@ -1,7 +1,8 @@
 // The history in words: what an event is called, and what changed from what to what. The rows come from src/history.ts.
 
 import { REASON_TH } from './adjust-dialog.js';
-import { HELD_TH, ROLE_TH, fmt } from './common.js';
+import { HELD_TH, fmt } from './common.js';
+import { ROLE_TH, nameOf } from './roles.js';
 
 export const KIND_TH = { stock: 'สต็อกเข้าออก', documents: 'ใบสั่งซื้อ ใบเบิก จัดส่ง', counts: 'นับสต็อก', layout: 'คลังและผัง', master: 'สินค้าและขนส่ง', people: 'ผู้ใช้และสิทธิ์' };
 
@@ -26,6 +27,7 @@ export const titleOf = (e) => EVENT_TH[`${e.entity}.${e.action}`] ?? `${e.entity
 
 const mm = (v) => `${fmt(v)} มม.`;
 const yes = (v) => (v ? 'ใช่' : 'ไม่');
+const rights = (v) => v.map(nameOf).join(', ');
 const list = (v) => v.map(fmt).join(', ');
 const goods = (lines) => lines.map((l) => `${l.sku} ${fmt(l.qty ?? l.counted ?? 0)} ${l.uom ?? ''}${l.lotNo ? ` Lot ${l.lotNo}` : ''}`.trim()).join(', ');
 const packs = (v) => v.map((p) => `1 ${p.uom} = ${fmt(p.factor)}${p.barcode ? ` (${p.barcode})` : ''}`).join(', ');
@@ -34,7 +36,7 @@ const ZONE_TH = { storage: 'เก็บสินค้า', picking: 'หยิ
 
 /** Field → [its name, how its value reads]. A field that is not here is left out: ids, revisions, what follows from the rest. */
 const FIELDS = {
-  code: ['รหัส'], sku: ['SKU'], name: ['ชื่อ'], email: ['อีเมล'], role: ['สิทธิ์', (v) => ROLE_TH[v] ?? v], displayName: ['ชื่อที่แสดง'], adminEmail: ['ผู้ดูแลคนแรก'],
+  code: ['รหัส'], sku: ['SKU'], name: ['ชื่อ'], email: ['อีเมล'], role: ['บทบาท', (v) => ROLE_TH[v] ?? v], allow: ['ให้เพิ่มจากบทบาท', rights], deny: ['ตัดออกจากบทบาท', rights], displayName: ['ชื่อที่แสดง'], adminEmail: ['ผู้ดูแลคนแรก'],
   category: ['หมวด'], baseUom: ['หน่วยหลัก'], barcode: ['บาร์โค้ด'], packs: ['หน่วยแพ็ก', packs], weightKg: ['น้ำหนัก', (v) => `${fmt(v)} กก.`],
   widthMm: ['กว้าง', mm], depthMm: ['ลึก', mm], heightMm: ['สูง', mm], width_mm: ['กว้าง', mm], length_mm: ['ยาว', mm], height_mm: ['สูง', mm],
   lotControl: ['คุม Lot', yes], expiryControl: ['คุมวันหมดอายุ', yes], maxStackLayers: ['ซ้อนได้', (v) => `${fmt(v)} ชั้น`],

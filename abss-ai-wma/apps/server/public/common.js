@@ -10,9 +10,6 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.char
 export const HELD_TH = { qc_pending: 'รอตรวจ', damaged: 'ชำรุด', on_hold: 'พักไว้' };
 export const conditionChip = (condition) => (HELD_TH[condition] ? `<span class="chip held ${esc(condition)}">${HELD_TH[condition]}</span>` : '');
 
-export const ROLES = ['viewer', 'operator', 'manager', 'admin'];
-export const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
-
 // The same number, written with 12 digits (UPC-A) or with a zero in front (EAN-13): scanners differ.
 const digits = (code) => (/^0\d{12}$/.test(code ?? '') ? code.slice(1) : code);
 /** The product and unit a scanned barcode or typed SKU names, or null. A pack's barcode names the pack. */

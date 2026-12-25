@@ -17,10 +17,10 @@ const row = (h) => `<tr><td class="doc"><b>${esc(h.sku)}</b><div class="muted sm
   <td>${h.refDoc ? `${esc(h.refDoc)}<div class="muted small">${esc(h.supplier ?? '')}</div>` : '–'}</td>
   <td>${when(h.receivedAt)}${h.condition === 'qc_pending' && waited(h.receivedAt) > 0 ? `<div class="muted small">รอมา ${fmt(waited(h.receivedAt))} วัน</div>` : ''}</td>
   <td class="num"><b>${fmt(h.qty)}</b> ${esc(h.uom)}${h.condition === 'on_hold' ? conditionChip(h.condition) : ''}</td>
-  <td class="do need-manager">${h.condition === 'qc_pending'
-    ? `<button type="button" data-decide="${h.id}" data-result="good">ผ่าน</button> <button type="button" class="danger" data-decide="${h.id}" data-result="damaged">ไม่ผ่าน</button>`
-    : `<button type="button" class="ghost" data-decide="${h.id}">เปลี่ยนผลหรือย้าย</button> <button type="button" class="danger" data-out="${h.id}">คืนหรือทิ้ง</button>`}</td></tr>`;
-const table = (rows) => `<div class="table-wrap"><table class="orders"><thead><tr><th>สินค้า</th><th>Lot</th><th>ช่อง</th><th>ใบสั่งซื้อ</th><th>รับเข้า</th><th class="num">จำนวน</th><th class="need-manager"></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
+  <td class="do" data-need="quality adjust">${h.condition === 'qc_pending'
+    ? `<button type="button" data-need="quality" data-decide="${h.id}" data-result="good">ผ่าน</button> <button type="button" class="danger" data-need="quality" data-decide="${h.id}" data-result="damaged">ไม่ผ่าน</button>`
+    : `<button type="button" class="ghost" data-need="quality" data-decide="${h.id}">เปลี่ยนผลหรือย้าย</button> <button type="button" class="danger" data-need="adjust" data-out="${h.id}">คืนหรือทิ้ง</button>`}</td></tr>`;
+const table = (rows) => `<div class="table-wrap"><table class="orders"><thead><tr><th>สินค้า</th><th>Lot</th><th>ช่อง</th><th>ใบสั่งซื้อ</th><th>รับเข้า</th><th class="num">จำนวน</th><th data-need="quality adjust"></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
 const name = (condition) => HELD_TH[condition] ?? 'ใช้ได้';
 
 async function reload(done = '') {

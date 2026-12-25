@@ -4,7 +4,7 @@
 import { REASON_TH, reasonOptions } from './adjust-dialog.js';
 import { $, HELD_TH, api, esc, findProduct, fmt } from './common.js';
 import { scanCode } from './scanner.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 
 const state = { warehouse: null, manager: false, products: [], list: null, count: null, reasons: new Map() };
 const url = (path = '') => `/api/warehouses/${state.warehouse.id}/counts${path}`;
@@ -37,11 +37,11 @@ async function openList() {
   state.list = await api(url());
   const { open, closed, groups } = state.list;
   $('#list').innerHTML = `
-    <div class="page-head"><h2 class="section-title">ช่องที่ถึงรอบนับ</h2><button type="button" class="need-manager" data-new>+ สร้างใบนับ</button></div>
+    <div class="page-head"><h2 class="section-title">ช่องที่ถึงรอบนับ</h2><button type="button" data-need="count_manage" data-new>+ สร้างใบนับ</button></div>
     <div class="groups">${groups.map((g) => `<div class="card group"><div class="name">${GROUP[g.abc]}</div><b>${qty(g.due)}</b> <span class="muted">จาก ${qty(g.cells)} ช่อง</span><div class="muted small">นับทุก ${g.everyDays} วัน</div></div>`).join('')}</div>
     <div class="page-head"><h2 class="section-title">ใบนับที่เปิดอยู่</h2></div>
     ${open.length ? `<div class="tap-list">${open.map((c) => `<button type="button" class="tap" data-count="${c.id}"><span><b class="mono">COUNT-${c.no}</b> ${esc(c.note)}<small class="muted">${esc(c.createdBy)} · ${when(c.createdAt)}</small></span><span class="num">${qty(c.counted)}/${qty(c.cells)} ช่อง</span></button>`).join('')}</div>`
-      : `<div class="none"><h2>ไม่มีใบนับที่เปิดอยู่</h2><p>${state.manager ? 'สร้างใบนับ ระบบเลือกช่องที่ถึงรอบให้ คลังรับและเบิกได้ตามปกติระหว่างนับ' : 'หัวหน้าคลังเป็นคนสร้างใบนับ แล้วช่องที่ต้องนับจะขึ้นที่นี่'}</p></div><br>`}
+      : `<div class="none"><h2>ไม่มีใบนับที่เปิดอยู่</h2><p>${can('count_manage') ? 'สร้างใบนับ ระบบเลือกช่องที่ถึงรอบให้ คลังรับและเบิกได้ตามปกติระหว่างนับ' : 'หัวหน้าคลังเป็นคนสร้างใบนับ แล้วช่องที่ต้องนับจะขึ้นที่นี่'}</p></div><br>`}
     ${closed.length ? `<div class="page-head"><h2 class="section-title">ปิดแล้ว</h2></div><div class="table-wrap"><table class="past"><thead><tr><th>ใบนับ</th><th>ปิดเมื่อ</th><th>โดย</th><th class="num">นับ</th><th class="num">ไม่ตรง</th><th class="num">ความแม่นยำ</th></tr></thead><tbody>
       ${closed.map((c) => `<tr><td><button type="button" class="link" data-count="${c.id}">COUNT-${c.no}</button></td><td>${when(c.closedAt)}</td><td>${esc(c.closedBy)}</td><td class="num">${qty(c.counted)} ช่อง</td><td class="num">${qty(c.different)}</td><td class="num">${accuracy(c)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   show('list');
@@ -112,11 +112,11 @@ async function openCount(id) {
   const done = cells.filter((c) => c.countedAt).length;
   $('#count').innerHTML = `
     <div class="count-head"><div><h2><span class="mono">COUNT-${no}</span></h2><span class="muted">${esc([note, open ? `สร้างโดย ${createdBy}` : `${status === 'closed' ? 'ปิด' : 'ยกเลิก'}โดย ${closedBy} ${when(closedAt)}`].filter(Boolean).join(' · '))}</span></div>
-      <div class="page-actions"><button type="button" class="ghost" data-list>ใบอื่น</button>${open ? '<button type="button" class="ghost need-manager" data-cancel>ยกเลิกใบนับ</button>' : ''}</div></div>
-    ${open ? `<div class="scan-next"><button type="button" data-scan>สแกนป้ายช่อง</button><form id="code-form" autocomplete="off"><input name="code" type="search" placeholder="หรือพิมพ์รหัสช่อง" aria-label="รหัสช่อง" autocapitalize="characters"><button class="ghost">เปิด</button></form></div>` : ''}
+      <div class="page-actions"><button type="button" class="ghost" data-list>ใบอื่น</button>${open ? '<button type="button" class="ghost" data-need="count_manage" data-cancel>ยกเลิกใบนับ</button>' : ''}</div></div>
+    ${open ? `<div class="scan-next" data-need="count"><button type="button" data-scan>สแกนป้ายช่อง</button><form id="code-form" autocomplete="off"><input name="code" type="search" placeholder="หรือพิมพ์รหัสช่อง" aria-label="รหัสช่อง" autocapitalize="characters"><button class="ghost">เปิด</button></form></div>` : ''}
     <div class="meter full"><i style="width:${(done / cells.length) * 100}%"></i></div><div class="muted">นับแล้ว ${qty(done)} จาก ${qty(cells.length)} ช่อง</div>
-    <div class="walk">${cells.map((c) => `<button type="button" class="tap ${c.countedAt ? 'counted' : ''}" data-cell="${c.locationId}" ${open ? '' : 'disabled'}><b class="mono">${esc(c.code)}</b><span class="${c.countedAt ? (c.different ? 'bad' : 'good') : 'muted'}">${c.countedAt ? (c.different ? 'ไม่ตรง' : '✓ ตรง') : 'ยังไม่นับ'}</span></button>`).join('')}</div>
-    ${state.manager ? resultHtml(done) : ''}`;
+    <div class="walk">${cells.map((c) => `<button type="button" class="tap ${c.countedAt ? 'counted' : ''}" data-cell="${c.locationId}" ${open && can('count') ? '' : 'disabled'}><b class="mono">${esc(c.code)}</b><span class="${c.countedAt ? (c.different ? 'bad' : 'good') : 'muted'}">${c.countedAt ? (c.different ? 'ไม่ตรง' : '✓ ตรง') : 'ยังไม่นับ'}</span></button>`).join('')}</div>
+    ${can('count_manage') ? resultHtml(done) : ''}`;
   show('count');
 }
 
@@ -332,7 +332,6 @@ const page = await openPage('counts');
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า เพิ่มคลังในหน้าคลังสินค้าก่อน', false);
 else if (page) {
   state.warehouse = page.warehouse;
-  state.manager = document.body.classList.contains('can-manage');
   await work(async () => { state.products = await api('/api/products'); });
   await openHash();
 }

@@ -109,9 +109,9 @@ test('roles given and taken are for admins only, with the role before', async ()
   await step('DELETE', `/api/members/${id}`, undefined, ADMIN);
   assert.equal((await call('DELETE', `/api/members/${id}`, undefined, ADMIN)).status, 404);
   assert.deepEqual((await history({ kind: 'people' }, ADMIN)).events.map(said), [
-    ['ถอนผู้ใช้ออก', ADMIN, ['new@test.local: อีเมล เดิม: new@test.local · สิทธิ์ เดิม: หัวหน้าคลัง · ชื่อที่แสดง เดิม: สมชาย']],
-    ['ให้สิทธิ์ผู้ใช้', ADMIN, ['new@test.local: สิทธิ์: พนักงานคลัง → หัวหน้าคลัง']],
-    ['ให้สิทธิ์ผู้ใช้', ADMIN, ['new@test.local: สิทธิ์: พนักงานคลัง · ชื่อที่แสดง: สมชาย']],
+    ['ถอนผู้ใช้ออก', ADMIN, ['new@test.local: อีเมล เดิม: new@test.local · บทบาท เดิม: หัวหน้าคลัง · ชื่อที่แสดง เดิม: สมชาย']],
+    ['ให้สิทธิ์ผู้ใช้', ADMIN, ['new@test.local: บทบาท: พนักงานคลัง → หัวหน้าคลัง']],
+    ['ให้สิทธิ์ผู้ใช้', ADMIN, ['new@test.local: บทบาท: พนักงานคลัง · ชื่อที่แสดง: สมชาย']],
   ]);
   assert.equal((await call('GET', `/api/history?${new URLSearchParams({ ...DAY, kind: 'people' })}`)).status, 403);
   assert.equal((await call('GET', `/api/history/event?${new URLSearchParams({ moment: '2031-03-10 01:00:00+00', entity: 'membership', action: 'set' })}`)).status, 403);

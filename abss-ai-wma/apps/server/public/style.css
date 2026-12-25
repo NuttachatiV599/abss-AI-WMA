@@ -38,7 +38,6 @@ input, select { font: inherit; border: 1px solid var(--line); border-radius: 6px
 .company select { background: rgba(255, 255, 255, .08); border-color: var(--side-line); color: #fff; }
 .company option { color: var(--ink); }
 .side nav { flex: 1; overflow: hidden auto; padding: 0 10px; }
-body:not(.can-view) .side nav { visibility: hidden; }
 .side h2 { margin: 14px 10px 4px; font-size: 12px; font-weight: 400; color: #8391b3; white-space: nowrap; }
 .side ul { list-style: none; margin: 0; padding: 0; }
 .side li a { display: flex; align-items: center; gap: 13px; min-height: 42px; padding: 0 13px; border-radius: 8px; white-space: nowrap; margin-bottom: 2px; }
@@ -118,15 +117,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tpl header { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
 .tpl header b { font-family: ui-monospace, Menlo, monospace; }
 
-/* what a role lets people see */
-body:not(.can-operate) .need-operator, body:not(.can-manage) .need-manager, body:not(.can-admin) .need-admin { display: none !important; }
+/* what a person may not do is not there: shell.js opens each [data-need] with their rights */
+body:not(.knows-rights) [data-need] { display: none !important; }
 .gate { grid-area: main; background: var(--bg); display: grid; place-items: center; z-index: 5; padding: 16px; }
 .gate .card { padding: 28px 32px; max-width: 460px; }
 .gate h2 { margin: 0 0 8px; }
-#members td select { padding: 3px 6px; width: 130px; }
-#rights th:not(:first-child), #rights td:not(:first-child) { text-align: center; } #rights .can { color: var(--found); font-weight: 600; } #rights .cannot { color: var(--muted); }
+#members td select { padding: 3px 6px; width: 130px; } #members .do { white-space: nowrap; text-align: right; } .own-rights .chip { margin-left: 0; vertical-align: 0; }
+#rights th { white-space: nowrap; } #rights th:not(:first-child), #rights td:not(:first-child) { text-align: center; } #rights .can { color: var(--found); font-weight: 600; } #rights .cannot { color: var(--muted); }
 .table-scroll { overflow-x: auto; } .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#members button, #company-list button { padding: 3px 8px; background: #fff; color: var(--danger); border-color: var(--line); }
+#members button { padding: 3px 8px; background: #fff; border-color: var(--line); } #members .danger { color: var(--danger); }
+@media (max-width: 600px) {
+  #members, #members tbody { display: block; } #members thead { display: none; }
+  #members tr { display: grid; grid-template-columns: auto 1fr; border-bottom: 1px solid var(--line); padding: 8px 0; } #members td { border: 0; padding: 4px 0; } #members td:first-child { grid-column: 1 / -1; }
+}
+.rights-dialog fieldset { border: 0; border-top: 1px solid var(--line); margin: 4px 0 0; padding: 6px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2px 20px; }
+.rights-dialog legend { padding: 0 8px 0 0; font-size: 13px; color: var(--muted); }
+.rights-dialog .right { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 6px 0; color: var(--ink); cursor: pointer; }
+.rights-dialog .right input { width: 18px; height: 18px; margin: 3px 0 0; flex: none; } .rights-dialog .right small { display: block; color: var(--muted); line-height: 1.4; } .rights-dialog .right:has(:disabled) { cursor: default; }
+.chip.added { background: #e3f6ea; color: var(--found); } .chip.taken { background: #fbe9e7; color: var(--danger); }
 .small { font-size: 12px; } .plain { margin: 0; }
 
 /* which warehouse, and the form that adds one */

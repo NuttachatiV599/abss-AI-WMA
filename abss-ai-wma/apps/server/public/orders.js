@@ -4,7 +4,7 @@
 import { $, api, esc, factorOf, findProduct } from './common.js';
 import { lotPicker } from './lot-picker.js';
 import { settledText } from './rounds.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
 // `open` holds the orders that wait by themselves; those in a round are shown with the round
@@ -37,12 +37,12 @@ function render() {
   const { open, closed } = state;
   $('#open-title').textContent = open.length ? `รอหยิบ ${open.length} ใบ` : 'รอหยิบ';
   $('#none').hidden = open.length > 0;
-  $('#open').innerHTML = open.length === 0 ? '' : `<thead><tr><th class="tick"><input type="checkbox" data-all aria-label="เลือกทุกใบ"></th><th>ใบเบิก</th><th>สินค้า</th><th>หมายเหตุ</th><th>สร้างโดย</th><th></th></tr></thead><tbody>${open.map((o) => {
+  $('#open').innerHTML = open.length === 0 ? '' : `<thead><tr><th class="tick" data-need="pick"><input type="checkbox" data-all aria-label="เลือกทุกใบ"></th><th>ใบเบิก</th><th>สินค้า</th><th>หมายเหตุ</th><th>สร้างโดย</th><th></th></tr></thead><tbody>${open.map((o) => {
     const short = [...needs(o.lines)].filter(([sku, need]) => isShort(sku, need)).map(([sku]) => sku);
-    return `<tr><td class="tick"><input type="checkbox" data-choose="${o.id}" ${state.chosen.has(o.id) ? 'checked' : ''} aria-label="เลือก PICK-${o.no}"></td><td class="doc">${doc(o)}</td>
+    return `<tr><td class="tick" data-need="pick"><input type="checkbox" data-choose="${o.id}" ${state.chosen.has(o.id) ? 'checked' : ''} aria-label="เลือก PICK-${o.no}"></td><td class="doc">${doc(o)}</td>
       <td class="goods">${goods(o)}${short.length ? `<span class="chip short-chip">สต็อกไม่พอ: ${esc(short.join(', '))}</span>` : ''}</td>
       <td>${esc(o.note ?? '')}</td><td>${esc(o.createdBy)}<div class="muted small">${when(o.createdAt)}</div></td>
-      <td class="do"><a class="button" href="${pickUrl(o.id)}">หยิบ</a> <button type="button" class="ghost" data-edit="${o.id}">แก้ไข</button> <button type="button" class="danger" data-cancel="${o.id}">ยกเลิก</button></td></tr>`;
+      <td class="do"><a class="button" data-need="pick" href="${pickUrl(o.id)}">หยิบ</a> <button type="button" class="ghost" data-need="orders" data-edit="${o.id}">แก้ไข</button> <button type="button" class="danger" data-need="orders" data-cancel="${o.id}">ยกเลิก</button></td></tr>`;
   }).join('')}</tbody>`;
   $('#rounds').innerHTML = state.rounds.map(roundCard).join('');
   drawChosen();
@@ -51,7 +51,7 @@ function render() {
     <td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
     <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span>${o.roundNo ? `<div class="muted small">ROUND-${o.roundNo}</div>` : ''}${o.restNo ? `<div class="small warned">ไม่ครบ ที่ขาดอยู่ใน PICK-${o.restNo}</div>` : ''}</td>
     <td>${esc(o.closedBy)}<div class="muted small">${when(o.closedAt)}</div></td>
-    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button> <a class="button ghost" href="${pageUrl('/shipping.html', state.warehouse)}#pack=${o.id}">แพ็ก / ส่ง</a>` : ''}</td></tr>`).join('')}</tbody>`;
+    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button> <a class="button ghost" data-need="ship ship_manage" href="${pageUrl('/shipping.html', state.warehouse)}#pack=${o.id}">แพ็ก / ส่ง</a>` : ''}</td></tr>`).join('')}</tbody>`;
 }
 
 async function reload(done = '') {
@@ -75,11 +75,11 @@ function drawChosen() {
 function roundCard(r) {
   const at = (page, zone, tab) => `${pageUrl(page, state.warehouse)}&round=${r.id}&zone=${encodeURIComponent(zone)}#${tab}`;
   return `<article class="card round"><div class="round-head"><div><b class="code">ROUND-${r.no}</b>${r.note ? ` ${esc(r.note)}` : ''}<div class="muted small">${esc(r.createdBy)} · ${when(r.createdAt)}</div></div>
-      <button type="button" class="danger" data-cancel-round="${r.id}">ยกเลิกรอบ</button></div>
+      <button type="button" class="danger" data-need="pick" data-cancel-round="${r.id}">ยกเลิกรอบ</button></div>
     <div class="zones">${r.zones.map((z) => `<div class="zone ${z.left ? '' : 'done'}"><b>โซน ${esc(z.zone)}</b>
       <div class="meter full"><i style="width:${((z.cells - z.left) / z.cells) * 100}%"></i></div>
       <div class="small">${z.left ? `เหลือ ${z.left} จาก ${z.cells} ช่อง` : `ครบ ${z.cells} ช่อง`}</div><div class="muted small">${z.picker ? esc(z.picker) : 'ยังไม่มีคนรับ'}</div>
-      ${z.left ? `<div class="go"><a class="button" href="${at('/', z.zone, 'order')}">หยิบบน 3D</a><a class="button ghost" href="${at('/phone.html', z.zone, 'pick')}">มือถือ</a></div>` : ''}</div>`).join('')}</div>
+      ${z.left ? `<div class="go" data-need="pick"><a class="button" href="${at('/', z.zone, 'order')}">หยิบบน 3D</a><a class="button ghost" href="${at('/phone.html', z.zone, 'pick')}">มือถือ</a></div>` : ''}</div>`).join('')}</div>
     <ul class="in-round">${r.orders.map((o) => `<li><b>PICK-${o.no}</b>${o.refDoc ? ` ${esc(o.refDoc)}` : ''} <span class="muted small">${o.zonesLeft.length ? `รอโซน ${esc(o.zonesLeft.join(', '))}` : 'ครบแล้ว'}</span></li>`).join('')}</ul></article>`;
 }
 
@@ -315,7 +315,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 /** #new and #edit=<id> come from the 3D page. Used once, so a reload does not open the form again. */
 function openFromUrl() {
   const [, what, id] = /^#(new|edit)(?:=(.+))?$/.exec(location.hash) ?? [];
-  if (!what) return;
+  if (!what || !can('orders')) return;
   history.replaceState(null, '', location.pathname + location.search);
   if (what === 'new') return openEditor();
   const order = state.open.find((o) => o.id === id);
