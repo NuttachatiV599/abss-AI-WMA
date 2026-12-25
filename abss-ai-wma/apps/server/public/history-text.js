@@ -22,6 +22,7 @@ export const EVENT_TH = {
   'warehouse.create': 'เพิ่มคลัง', 'warehouse.edit': 'แก้คลัง', 'warehouse.export_stock': 'ดาวน์โหลดสต็อกสำรอง', 'site.create': 'เพิ่มไซต์', 'site.edit': 'แก้ไซต์', 'site.delete': 'ลบไซต์',
   'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'carrier.create': 'เพิ่มขนส่ง', 'carrier.edit': 'แก้ขนส่ง',
   'membership.set': 'ให้สิทธิ์ผู้ใช้', 'membership.remove': 'ถอนผู้ใช้ออก', 'company.create': 'สร้างบริษัท',
+  'api_key.create': 'สร้างคีย์ API', 'api_key.revoke': 'ยกเลิกคีย์ API',
 };
 export const titleOf = (e) => EVENT_TH[`${e.entity}.${e.action}`] ?? `${e.entity} ${e.action}`;
 
@@ -36,7 +37,7 @@ const ZONE_TH = { storage: 'เก็บสินค้า', picking: 'หยิ
 
 /** Field → [its name, how its value reads]. A field that is not here is left out: ids, revisions, what follows from the rest. */
 const FIELDS = {
-  code: ['รหัส'], sku: ['SKU'], name: ['ชื่อ'], email: ['อีเมล'], role: ['บทบาท', (v) => ROLE_TH[v] ?? v], allow: ['ให้เพิ่มจากบทบาท', rights], deny: ['ตัดออกจากบทบาท', rights], displayName: ['ชื่อที่แสดง'], adminEmail: ['ผู้ดูแลคนแรก'],
+  code: ['รหัส'], sku: ['SKU'], name: ['ชื่อ'], email: ['อีเมล'], role: ['บทบาท', (v) => ROLE_TH[v] ?? v], allow: ['ให้เพิ่มจากบทบาท', rights], deny: ['ตัดออกจากบทบาท', rights], rights: ['สิทธิ์', rights], displayName: ['ชื่อที่แสดง'], adminEmail: ['ผู้ดูแลคนแรก'],
   category: ['หมวด'], baseUom: ['หน่วยหลัก'], barcode: ['บาร์โค้ด'], packs: ['หน่วยแพ็ก', packs], weightKg: ['น้ำหนัก', (v) => `${fmt(v)} กก.`],
   widthMm: ['กว้าง', mm], depthMm: ['ลึก', mm], heightMm: ['สูง', mm], width_mm: ['กว้าง', mm], length_mm: ['ยาว', mm], height_mm: ['สูง', mm],
   lotControl: ['คุม Lot', yes], expiryControl: ['คุมวันหมดอายุ', yes], maxStackLayers: ['ซ้อนได้', (v) => `${fmt(v)} ชั้น`],

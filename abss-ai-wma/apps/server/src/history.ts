@@ -12,7 +12,7 @@ export const KINDS = {
   counts: ['opening_count', 'cycle_count'],
   layout: ['layout', 'zone', 'location', 'rack_template', 'warehouse', 'site'],
   master: ['product', 'carrier'],
-  people: ['membership', 'company'],
+  people: ['membership', 'company', 'api_key'],
 } as const;
 export type Kind = keyof typeof KINDS;
 
@@ -116,6 +116,7 @@ const LABEL = `(CASE a.entity
     WHEN 'membership'    THEN coalesce(a.after ->> 'email', a.before ->> 'email', (SELECT e.after ->> 'email' FROM audit_log e
                                 WHERE e.entity = 'membership' AND e.entity_id = a.entity_id AND e.after ->> 'email' IS NOT NULL ORDER BY e.at DESC LIMIT 1))
     WHEN 'site'          THEN coalesce(a.after ->> 'name', a.before ->> 'name')
+    WHEN 'api_key'       THEN coalesce(a.after ->> 'name', a.before ->> 'name')
     WHEN 'carrier'       THEN coalesce(a.after ->> 'name', a.before ->> 'name')
     WHEN 'warehouse'     THEN coalesce(a.after ->> 'code', a.before ->> 'code', (SELECT w.code FROM warehouses w WHERE w.id = a.entity_id))
     ELSE coalesce(a.after ->> 'code', a.before ->> 'code') END)`;

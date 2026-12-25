@@ -10,10 +10,13 @@ import { identityFromEnv, type AuthEnv } from './identity.ts';
 
 interface Env extends AuthEnv {
   HYPERDRIVE: { connectionString: string };
+  /** Calls per minute from one address to /api/v1 (wrangler.jsonc). */
+  API_LIMIT: { limit(call: { key: string }): Promise<{ success: boolean }> };
 }
 
 export default createApi((c) => async () => {
   const client = new pg.Client({ connectionString: (c.env as Env).HYPERDRIVE.connectionString });
   await client.connect();
   return { tx: client, release: () => c.executionCtx.waitUntil(client.end()) };
-}, (c) => identityFromEnv(c.env as Env)(c));
+}, (c) => identityFromEnv(c.env as Env)(c),
+async (c) => (await (c.env as Env).API_LIMIT.limit({ key: c.req.header('cf-connecting-ip') ?? '' })).success);

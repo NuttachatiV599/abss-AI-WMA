@@ -34,7 +34,8 @@ after(close);
 
 test('the list names every route and no route that is gone', () => {
   for (const { id, api } of RIGHTS) assert.equal(new Set(api).size, api.length, `${id} lists a route twice`);
-  assert.deepEqual([...needed.keys(), ...OUTSIDE].sort(), [...routes].sort());
+  // /api/v1 is for keys, not people: public_api.test.ts
+  assert.deepEqual([...needed.keys(), ...OUTSIDE].sort(), routes.filter((r) => !/ \/api\/v1(\/|$)/.test(r)).sort());
 });
 
 test('differences and rightsOf undo each other, for every role', () => {

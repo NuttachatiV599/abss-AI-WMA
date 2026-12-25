@@ -67,7 +67,7 @@ async function requireCarrier(tx: Tx, id: unknown): Promise<string> {
 // ───────────────────────────── reading ─────────────────────────────
 
 // What was really picked, which is what the ledger says; the lines of the order are only what was asked for.
-const PICKED = `(SELECT coalesce(json_agg(json_build_object('sku', t.sku, 'name', t.name, 'qty', t.qty, 'uom', t.base_uom, 'weightKg', t.weight_kg, 'lots', t.lots) ORDER BY t.line_no), '[]') FROM (
+export const PICKED = `(SELECT coalesce(json_agg(json_build_object('sku', t.sku, 'name', t.name, 'qty', t.qty, 'uom', t.base_uom, 'weightKg', t.weight_kg, 'lots', t.lots) ORDER BY t.line_no), '[]') FROM (
     SELECT g.sku, g.name, g.base_uom, g.weight_kg, min(g.line_no) AS line_no, sum(g.qty) AS qty,
            json_agg(json_build_object('lotNo', g.lot_no, 'expiryDate', g.expiry_date, 'qty', g.qty) ORDER BY g.lot_no, g.expiry_date) AS lots
       FROM (SELECT p.sku, p.name, p.base_uom, p.weight_kg, min(n.line_no) AS line_no, m.lot_no, m.expiry_date, sum(m.qty_base) AS qty
@@ -149,6 +149,12 @@ export async function savePacking(tx: Tx, warehouseId: string, orderId: string, 
   if (done) await audit(tx, 'packing', orderId, 'packed', null, { no, recipient: to[0], packages: packages.length }, actor);
   return getPacking(tx, warehouseId, orderId);
 }
+
+/** Whom an order goes to, said before anyone packs it: the packing table starts from it. */
+export const setRecipient = (tx: Tx, orderId: string, to: { name: string | null; address: string | null; phone: string | null }, actor: string) => tx.query(
+  `INSERT INTO packings (order_id, recipient, address, phone, updated_by) VALUES ($1, $2, $3, $4, $5)
+   ON CONFLICT (order_id) DO UPDATE SET recipient = $2, address = $3, phone = $4, updated_by = $5, updated_at = now(), revision = packings.revision + 1`,
+  [orderId, to.name, to.address, to.phone, actor]);
 
 interface Picked { sku: string; qty: number; uom: string }
 /** The packages, checked against what was picked: never more of anything, and with `done` exactly all of it. */

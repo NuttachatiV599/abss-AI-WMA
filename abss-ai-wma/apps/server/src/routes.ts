@@ -32,6 +32,8 @@ import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
 import { httpError } from './errors.ts';
+import { createKey, listKeys, revokeKey } from './keys.ts';
+import { addPublicApi } from './public-api.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,6 +72,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/cycle_count_cells_one_open/, 'มีช่องที่คนอื่นเพิ่งเปิดใบนับไป โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
+  [/api_keys_live_name/, 'มีคีย์ชื่อนี้อยู่แล้ว ใช้ชื่ออื่น หรือยกเลิกคีย์เดิมก่อน'],
   [/carriers_tenant_id_name_key/, 'มีขนส่งชื่อนี้อยู่แล้ว'],
   [/sites_tenant_id_name_key/, 'มีไซต์ชื่อนี้อยู่แล้ว'],
   [/^location .* is in a warehouse of another site/, 'ช่องปลายทางไม่ได้อยู่ในไซต์เดียวกัน'],
@@ -93,9 +96,10 @@ function translate(message: string): string {
 
 /**
  * The whole API as one Hono app. The same object runs on Node (main.ts) and on Cloudflare Workers (worker.ts);
- * each host only says how to get a database connection for the current request.
+ * each host only says how to get a database connection for the current request, who is asking, and (where it can count)
+ * whether an outside system calls too often.
  */
-export function createApi(connectFor: (c: Context) => Connect, identify: Identify) {
+export function createApi(connectFor: (c: Context) => Connect, identify: Identify, withinLimit: (c: Context) => Promise<boolean> = async () => true) {
   const app = new Hono();
   /**
    * Runs `work` as the signed-in person, in their company's transaction, if they have one of the rights in
@@ -460,6 +464,12 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     await audit(tx, 'membership', id, 'remove', before, null, me.email);
     return { ok: true };
   }));
+
+  // ───────────── outside systems: their keys (admin), and what they call with them ─────────────
+  app.get('/api/keys', (c) => reply(c, 'people', listKeys));
+  app.post('/api/keys', (c) => reply(c, 'people', async (tx, me) => createKey(tx, await body(c), me.email)));
+  app.delete('/api/keys/:id', (c) => reply(c, 'people', (tx, me) => revokeKey(tx, uuidParam(c, 'id'), me.email)));
+  addPublicApi(app, connectFor, withinLimit);
 
   // ───────────── companies (platform admin) ─────────────
   const platformAdmin = async (c: Context, work: (tx: Tx, login: Login) => Promise<unknown>) => {

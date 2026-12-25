@@ -49,8 +49,12 @@ export const RIGHTS = [
     `DELETE ${W}/layout/draft`, `POST ${W}/layout/publish`, `POST ${W}/zones`, 'POST /api/capacity', 'GET /api/locations/:id/edit',
     'PATCH /api/locations/:id', 'POST /api/locations/:id/split', 'POST /api/locations/:id/restore', 'POST /api/locations/merge'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'history', role: 'manager', name: 'ดูประวัติการแก้ไข', what: 'ใครทำอะไร เมื่อไร และดาวน์โหลดเป็น Excel', api: ['GET /api/history', 'GET /api/history/event'] },
-  { group: 'ตั้งค่าและตรวจสอบ', id: 'people', role: 'admin', locked: true, name: 'จัดการผู้ใช้และสิทธิ์', what: 'เฉพาะผู้ดูแลระบบ', api: ['GET /api/members', 'PUT /api/members', 'DELETE /api/members/:userId'] },
+  { group: 'ตั้งค่าและตรวจสอบ', id: 'people', role: 'admin', locked: true, name: 'จัดการผู้ใช้และสิทธิ์', what: 'รวมถึงคีย์ของระบบภายนอก เฉพาะผู้ดูแลระบบ', api: [
+    'GET /api/members', 'PUT /api/members', 'DELETE /api/members/:userId', 'GET /api/keys', 'POST /api/keys', 'DELETE /api/keys/:id'] },
 ];
+
+/** The rights a key of an outside system can have (src/public-api.ts, and a CHECK in the database). */
+export const KEY_RIGHTS = ['view', 'products', 'orders', 'purchases'];
 
 const byRole = (right, role) => ROLES.indexOf(role) >= ROLES.indexOf(right.role);
 export const defaultsOf = (role) => RIGHTS.filter((r) => byRole(r, role)).map((r) => r.id);

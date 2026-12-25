@@ -16,5 +16,7 @@
       "localConnectionString": "postgresql://postgres:postgres@localhost:5432/awm"
     }
   ],
+  // Outside systems (/api/v1): calls a minute from one address, counted before the database is asked.
+  "ratelimits": [{ "name": "API_LIMIT", "namespace_id": "2101", "simple": { "limit": 120, "period": 60 } }],
   "observability": { "enabled": true }
 }

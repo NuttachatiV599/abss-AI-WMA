@@ -22,6 +22,11 @@ export async function call(method: string, path: string, body?: unknown, email =
   const res = await app.request(path, { method, headers: { 'x-dev-email': email }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json() as any };
 }
+/** The same as an outside system does: with a key, and no login. */
+export async function callWithKey(key: string | null, method: string, path: string, body?: unknown) {
+  const res = await app.request(`/api/v1${path}`, { method, headers: key === null ? {} : { authorization: `Bearer ${key}` }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+  return { status: res.status, body: await res.json() as any };
+}
 /** As the database owner, seeing the company of the last call. */
 export const sql = async (text: string, params: unknown[] = []) => (await db.query(text, params)).rows;
 
