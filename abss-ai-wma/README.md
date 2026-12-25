@@ -99,7 +99,7 @@ What the app does today:
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
   draw aisles, machines, rooms and walls (a rack on one gets a warning), and the RFID antennas with the height they hang at (positions only: no reader is
-  connected; several over one point show as one mark with their number, and a second click goes to the next). **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
+  connected; several over one point show as one mark with their number, and a second click goes to the next). A rack's form shows its bays and levels from the front: a click on one hangs an antenna over that level. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
 - **Changing a published layout**: open the editor and edit; the published plan becomes the draft. Click a rack twice (or use the

@@ -78,6 +78,10 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .cell.stocked::after, .dot { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #16a34a; }
 .cell.stocked::after { position: absolute; top: 3px; right: 3px; }
 .dot { display: inline-block; margin-left: 6px; vertical-align: 1px; }
+.cell.slot { background: #fff; border-style: dashed; color: #8a93a6; }
+.cell.slot.has { background: #e11d1d; border: 1px solid #a81414; color: #fff; font-weight: 700; }
+.cell.slot.has[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d2433; }
+.cells.antennas { padding: 5px 5px 8px; } .antennas .cell-line { gap: 7px; margin-bottom: 7px; }
 .empty-cells { display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
 .empty-cells label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 10px; }
 
