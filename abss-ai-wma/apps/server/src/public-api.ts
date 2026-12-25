@@ -292,7 +292,12 @@ async function sendOrder(tx: Tx, warehouseId: string, input: OrderInput, actor: 
   return getOrder(tx, warehouseId, ref);
 }
 
-export type Synced = 'created' | 'updated' | 'unchanged';
+/** `removed`: SKUs that were on the document and are not any more. */
+export interface Synced { result: 'created' | 'updated' | 'unchanged'; removed: string[] }
+const goneFrom = (before: { sku: string }[], after: { sku?: unknown }[]): string[] => {
+  const kept = new Set(after.map((l) => String(l.sku ?? '').trim().toUpperCase()));
+  return [...new Set(before.map((l) => l.sku))].filter((sku) => !kept.has(sku));
+};
 
 /** Makes the order, or makes the one there is say the same. What a file does not carry stays as people left it. */
 export async function syncOrder(tx: Tx, warehouseId: string, input: { ref: string; shipTo: ShipTo; lines: any[] }, actor: string): Promise<Synced> {
@@ -302,12 +307,12 @@ export async function syncOrder(tx: Tx, warehouseId: string, input: { ref: strin
     const [now] = await viewOrders(tx, [known.id]);
     const { name, address, phone } = input.shipTo;
     const whole = { note: now!.note, lines: input.lines, shipTo: { name: name ?? now!.shipTo.name, address: address ?? now!.shipTo.address, phone: phone ?? now!.shipTo.phone } };
-    if (await sameOrder(tx, known.id, whole, readShipTo(whole))) return 'unchanged';
+    if (await sameOrder(tx, known.id, whole, readShipTo(whole))) return { result: 'unchanged', removed: [] };
     await replaceOrder(tx, warehouseId, input.ref, whole, actor);
-    return 'updated';
+    return { result: 'updated', removed: goneFrom(now!.lines, input.lines) };
   }
   await sendOrder(tx, warehouseId, input, actor);
-  return 'created';
+  return { result: 'created', removed: [] };
 }
 
 async function replaceOrder(tx: Tx, warehouseId: string, ref: string, input: OrderInput, actor: string) {
@@ -376,12 +381,12 @@ export async function syncPurchase(tx: Tx, warehouseId: string, input: { code: s
   if (known && known.status !== 'cancelled') {
     const now = await getPurchase(tx, warehouseId, known.id);
     const whole = { code: known.code, supplier: input.supplier ?? now.supplier, expectedDate: input.expectedDate ?? now.expectedDate, inspect: now.inspect, note: now.note, lines: input.lines };
-    if (await samePurchase(tx, warehouseId, known.id, whole)) return 'unchanged';
+    if (await samePurchase(tx, warehouseId, known.id, whole)) return { result: 'unchanged', removed: [] };
     await replacePurchase(tx, warehouseId, known.code, whole, actor);
-    return 'updated';
+    return { result: 'updated', removed: goneFrom(now.lines, input.lines) };
   }
   await sendPurchase(tx, warehouseId, input, actor);
-  return 'created';
+  return { result: 'created', removed: [] };
 }
 
 async function replacePurchase(tx: Tx, warehouseId: string, code: string, given: PurchaseInput, actor: string) {

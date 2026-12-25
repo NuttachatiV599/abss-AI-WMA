@@ -172,14 +172,40 @@ export function parseFile(bytes: Uint8Array, kind: FileKind, format: FileFormat)
         if (field.required && cells.length === order.length) problems.push({ row, text: `${format.columns[field.id]} (${field.name}) ว่าง` });
         return;
       }
-      if (field.id === 'sku') values.sku = material(value);
-      else if (field.id === 'qty') {
-        const n = quantity(value, format.decimal);
-        if (n === null) problems.push({ row, text: `${format.columns.qty} "${value.slice(0, 20)}" ไม่ใช่ตัวเลขแบบ ${format.decimal === '.' ? '1,234.5' : '1.234,5'}` });
-        else values.qty = n;
-      } else if (field.id === 'expectedDate') values.expectedDate = day(value);
-      else values[field.id] = value;
+      const read = readValue(field.id, value, format.decimal);
+      if (read === null) problems.push({ row, text: `${format.columns[field.id]} ${notNumber(value, format.decimal)}` });
+      else values[field.id] = read;
     });
+    return { row, values };
+  });
+  return { rows, problems };
+}
+
+const notNumber = (value: string, decimal: string) => `"${value.slice(0, 20)}" ไม่ใช่ตัวเลขแบบ ${decimal === '.' ? '1,234.5' : '1.234,5'}`;
+/** One value as we write it; null for a quantity that is no number. */
+const readValue = (field: string, value: string, decimal: string): string | null =>
+  (field === 'sku' ? material(value) : field === 'qty' ? quantity(value, decimal) : field === 'expectedDate' ? day(value) : value);
+
+/** Rows a person matched to our fields in the browser (public/sap-import.js). A number from Excel is one already. */
+export function readRows(given: unknown, kind: FileKind, decimal: unknown): { rows: FileRow[]; problems: Problem[] } {
+  if (!Array.isArray(given) || given.length === 0) throw httpError(400, 'ไม่มีรายการในไฟล์');
+  if (given.length > MAX_FILE_ROWS) throw httpError(400, `ส่งได้ครั้งละไม่เกิน ${MAX_FILE_ROWS.toLocaleString('en')} แถว`);
+  const sign = decimal === ',' ? ',' : '.';
+  const problems: Problem[] = [];
+  const rows = given.map((r: any): FileRow => {
+    const row = Number(r?.row) || 0;
+    const values: Record<string, string> = {};
+    for (const field of FILE_KINDS[kind].fields) {
+      const raw = r?.values?.[field.id];
+      const value = String(raw ?? '').trim();
+      if (!value) {
+        if (field.required) problems.push({ row, text: `${field.name} ว่าง` });
+        continue;
+      }
+      const read = readValue(field.id, value, typeof raw === 'number' ? '.' : sign);
+      if (read === null) problems.push({ row, text: `${field.name} ${notNumber(value, sign)}` });
+      else values[field.id] = read;
+    }
     return { row, values };
   });
   return { rows, problems };
@@ -195,8 +221,8 @@ function quantity(v: string, decimal: string): string | null {
   return v.replace(new RegExp(thousands, 'g'), '').replace(',', '.');
 }
 
-/** SAP writes 20270131, and zeros for no date. Other ways to write a day are left for fields.ts. */
-const day = (v: string) => (/^0+$/.test(v) ? '' : v.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'));
+/** SAP writes 20270131 (or 2027.01.31, as each user has set), and zeros for no date. Other ways to write a day are left for fields.ts. */
+const day = (v: string) => (/^0+$/.test(v) ? '' : v.replace(/^(\d{4})[./]?(\d{2})[./]?(\d{2})$/, '$1-$2-$3'));
 
 function decode(bytes: Uint8Array, encoding: string): string | null {
   if (encoding === 'utf-8') {

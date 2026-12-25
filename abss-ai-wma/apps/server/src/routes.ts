@@ -33,7 +33,7 @@ import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
 import { explain, httpError } from './errors.ts';
-import { listFiles, getFile, getSettings, listUnseen, markSeen, receiveFile, saveSettings } from './files.ts';
+import { listFiles, getFile, getSettings, importByHand, importOptions, listUnseen, markSeen, receiveFile, saveSettings } from './files.ts';
 import { createKey, listKeys, revokeKey } from './keys.ts';
 import { addPublicApi, fileOf } from './public-api.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
@@ -451,6 +451,9 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.get('/api/files/:id', (c) => reply(c, 'files', (tx, me) => getFile(tx, uuidParam(c, 'id'), me.userId!)));
   app.get('/api/notifications', (c) => reply(c, 'files', (tx, me) => listUnseen(tx, me.userId!)));
   app.post('/api/notifications/seen', (c) => reply(c, 'files', async (tx, me) => markSeen(tx, await body(c), me.userId!)));
+  // By hand, for people who export from SAP themselves: which plant is which warehouse; then twice, a look and save = true.
+  app.get('/api/import/sap', (c) => reply(c, 'products purchases orders', importOptions));
+  app.post('/api/import/sap', (c) => reply(c, 'products purchases orders', async (tx, me) => importByHand(tx, await body(c), { actor: me.email, rights: me.company!.rights })));
   app.get('/api/file-settings', (c) => reply(c, 'files people', getSettings));
   app.put('/api/file-settings', (c) => reply(c, 'people', async (tx, me) => saveSettings(tx, await body(c), me.email)));
 

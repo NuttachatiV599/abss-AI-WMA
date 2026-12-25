@@ -2,6 +2,7 @@
 
 import { $, HELD_TH, api, conditionChip, esc, factorOf, findProduct, fmt } from './common.js';
 import { scanCode } from './scanner.js';
+import { openSapImport } from './sap-import.js';
 import { can, openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
@@ -49,7 +50,7 @@ async function openList(done = '') {
   Object.assign(state, await api(url()), { order: null });
   const { open, closed } = state;
   $('#list').innerHTML = `
-    <div class="page-head"><h2>${open.length ? `รอรับ ${open.length} ใบ` : 'รอรับ'}</h2><div class="page-actions"><button type="button" data-need="purchases" data-new>+ สร้างใบสั่งซื้อ</button></div></div>
+    <div class="page-head"><h2>${open.length ? `รอรับ ${open.length} ใบ` : 'รอรับ'}</h2><div class="page-actions"><button type="button" class="ghost" data-need="purchases" data-sap>นำเข้าจาก SAP</button><button type="button" data-need="purchases" data-new>+ สร้างใบสั่งซื้อ</button></div></div>
     ${open.length ? `<div class="table-wrap"><table class="orders"><thead><tr><th>ใบสั่งซื้อ</th><th>สินค้า</th><th>นัดส่ง</th><th>รับแล้ว</th><th></th></tr></thead><tbody>
       ${open.map((o) => `<tr><td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
         <td>${o.expectedDate ? day(o.expectedDate) : '–'}${o.late ? '<div><span class="chip short-chip">เลยกำหนด</span></div>' : ''}</td><td class="progress">${progress(o)}</td>
@@ -316,6 +317,7 @@ if (page && !page.warehouse) say('บริษัทนี้ยังไม่�
 else if (page) {
   state.warehouse = page.warehouse;
   const wanted = location.hash.slice(1);
+  $('#list').addEventListener('click', (e) => { if (e.target.closest('[data-sap]')) openSapImport({ kind: 'purchases', ...page, done: openList }); });
   work(async () => {
     state.products = await api('/api/products');
     await openList();

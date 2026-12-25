@@ -15,6 +15,7 @@ const READ_ORDERS = [`GET ${W}/lots`, `GET ${W}/orders`, `GET ${W}/orders/:order
 const ORDER_ERROR = `PUT ${W}/orders/:orderId/error`;
 const READ_PURCHASES = [`GET ${W}/purchases`, `GET ${W}/purchases/:orderId`];
 const READ_SHIPPING = [`GET ${W}/shipping`, `GET ${W}/shipments/:shipmentId`, 'GET /api/carriers'];
+const SAP = ['GET /api/import/sap', 'POST /api/import/sap'];
 const READ_COUNTS = [`GET ${W}/counts`, `GET ${W}/counts/:countId`, `GET ${W}/opening`];
 
 export const RIGHTS = [
@@ -28,7 +29,7 @@ export const RIGHTS = [
     `GET ${W}/rounds/:roundId/zones/:zone`, `POST ${W}/rounds/:roundId/zones/:zone/take`, `POST ${W}/rounds/:roundId/zones/:zone/pick`, `POST ${W}/rounds/:roundId/zones/:zone/missing`, ORDER_ERROR] },
   { group: 'งานหน้าคลัง', id: 'transfer', role: 'operator', name: 'โอนย้ายระหว่างช่อง', what: 'รวมถึงย้ายไปคลังอื่นในไซต์เดียวกัน', api: ['POST /api/movements', `POST ${W}/empty-cells`] },
   { group: 'งานหน้าคลัง', id: 'orders', role: 'operator', name: 'เขียนใบเบิก', what: 'สร้าง แก้ และยกเลิกใบเบิก', api: [
-    ...READ_ORDERS, `POST ${W}/orders`, `PUT ${W}/orders/:orderId`, `DELETE ${W}/orders/:orderId`, ORDER_ERROR] },
+    ...SAP, ...READ_ORDERS, `POST ${W}/orders`, `PUT ${W}/orders/:orderId`, `DELETE ${W}/orders/:orderId`, ORDER_ERROR] },
   { group: 'งานหน้าคลัง', id: 'ship', role: 'operator', name: 'แพ็กและส่งขึ้นรถ', what: 'แพ็ก พิมพ์ป้าย ส่งขึ้นรถ และใส่เลขติดตาม', api: [
     ...READ_SHIPPING, `GET ${W}/packings/:orderId`, `PUT ${W}/packings/:orderId`, `POST ${W}/packings/:orderId/reopen`, `POST ${W}/packings/:orderId/skip`,
     `POST ${W}/shipments`, `PUT ${W}/shipments/:shipmentId`, ORDER_ERROR] },
@@ -39,12 +40,12 @@ export const RIGHTS = [
     ...READ_COUNTS, `GET ${W}/counts/suggest`, `POST ${W}/counts`, `DELETE ${W}/counts/:countId`, `POST ${W}/counts/:countId/close`, `POST ${W}/counts/:countId/cells/:cellId/recount`,
     `POST ${W}/opening/import`, `DELETE ${W}/opening/lines/:lineId`, `POST ${W}/opening/confirm`, `DELETE ${W}/opening`] },
   { group: 'งานหัวหน้า', id: 'purchases', role: 'manager', name: 'เขียนใบสั่งซื้อ', what: 'สร้าง แก้ ยกเลิก และปิดยอดค้าง', api: [
-    ...READ_PURCHASES, `POST ${W}/purchases`, `PUT ${W}/purchases/:orderId`, `DELETE ${W}/purchases/:orderId`, `POST ${W}/purchases/:orderId/close`] },
+    ...SAP, ...READ_PURCHASES, `POST ${W}/purchases`, `PUT ${W}/purchases/:orderId`, `DELETE ${W}/purchases/:orderId`, `POST ${W}/purchases/:orderId/close`] },
   { group: 'งานหัวหน้า', id: 'quality', role: 'manager', name: 'ตัดสินผล QC', what: 'ให้ผ่าน ไม่ผ่าน และกักของไม่ให้เบิก', api: [`GET ${W}/quality`, `POST ${W}/quality`] },
   { group: 'งานหัวหน้า', id: 'ship_manage', role: 'manager', name: 'คุมงานจัดส่ง', what: 'ยกเลิกเที่ยวส่ง และแก้รายชื่อขนส่ง', api: [
     ...READ_SHIPPING, `DELETE ${W}/shipments/:shipmentId`, 'POST /api/carriers', 'PUT /api/carriers/:id'] },
   { group: 'งานหัวหน้า', id: 'kpi', role: 'manager', name: 'ดู KPI คลัง', what: 'ความแม่นยำ ความเร็วหยิบ และการใช้พื้นที่ ดาวน์โหลดเป็น Excel และ PDF', api: [`GET ${W}/kpi`] },
-  { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ และนำเข้าจาก Excel', api: ['POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import'] },
+  { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ และนำเข้าจาก Excel', api: ['POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import', ...SAP] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'layout', role: 'manager', name: 'แก้คลังและผัง', what: 'คลัง ไซต์ ผัง 2D แบบช่อง ขนาดช่อง และปิดช่อง', api: [
     'POST /api/warehouses', 'POST /api/warehouses/import', `PUT ${W}`, 'PUT /api/sites/:id', 'DELETE /api/sites/:id',
     'POST /api/templates', 'PUT /api/templates/:id', 'DELETE /api/templates/:id', `GET ${W}/layout`, `PUT ${W}/layout/draft`,
