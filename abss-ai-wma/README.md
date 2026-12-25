@@ -171,6 +171,11 @@ What the app does today:
   สต็อกตั้งต้น reads, so it can bring the stock back. The page shows who last downloaded it and says so when nobody did today. Movements on paper are
   typed in afterwards on รับ / เบิก / โอน. Signing out removes the copies from the device. Needs https (or localhost).
 
+- **KPI** (`/kpi.html`, หัวหน้าคลัง and up by default): for one warehouse and any span up to a year, next to the same number of days before it. **ใบเบิกถูกต้อง**: picked orders that were
+  complete and that nobody reported wrong (**แจ้งหยิบผิด** on the ใบเบิก page: at the packing table, or when the customer calls). **ความเร็วหยิบ**: picks an hour, timed on the picker's
+  device from opening a walk to confirming it (again from zero while nothing is ticked); walks under 5 seconds or over 30 minutes a pick are left out, and said to be. **พื้นที่ใช้งาน**: cells with goods in them,
+  worked back day by day through the ledger. **สต็อกตรงกับของจริง**: cells of closed counts without a difference. Days, weeks or months by the length of the span. **ดาวน์โหลด Excel** gives
+  four sheets; **บันทึกเป็น PDF** prints the page on A4, where the browser offers "Save as PDF".
 - **History** (`/history.html`, หัวหน้าคลัง and up by default): who did what, when, and what it was before, for the whole company in one list: goods in and out, documents, counts,
   layouts, products and, for admins only, who was given or lost which role. What one press of a button wrote is one entry (a receipt into eight cells, an import of 500 products).
   Filter by words, subject, warehouse, person and days (Thai time); the filters are in the URL; **ดาวน์โหลด Excel** takes up to about 10,000 rows. Nobody can edit or delete history through the
@@ -245,6 +250,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
+| `db/migrations/024_kpi.sql`, `apps/server/src/kpi.ts`, `public/kpi*.{js,css,html}` | The KPI page: counts per day, week or month; the figures and the Excel sheets (`kpi-text.js`); the charts (`kpi-chart.js`) |
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
 | `db/migrations/020_member_rights.sql` | What one person has more or less than their role (`memberships.allow`, `deny`) |

@@ -12,6 +12,7 @@ export const ROLE_TH = { viewer: 'ผู้ดู', operator: 'พนักง�
 
 const W = '/api/warehouses/:id';
 const READ_ORDERS = [`GET ${W}/lots`, `GET ${W}/orders`, `GET ${W}/orders/:orderId`, `GET ${W}/rounds`];
+const ORDER_ERROR = `PUT ${W}/orders/:orderId/error`;
 const READ_PURCHASES = [`GET ${W}/purchases`, `GET ${W}/purchases/:orderId`];
 const READ_SHIPPING = [`GET ${W}/shipping`, `GET ${W}/shipments/:shipmentId`, 'GET /api/carriers'];
 const READ_COUNTS = [`GET ${W}/counts`, `GET ${W}/counts/:countId`, `GET ${W}/opening`];
@@ -24,13 +25,13 @@ export const RIGHTS = [
     'POST /api/movements', `POST ${W}/putaway`, ...READ_PURCHASES, `POST ${W}/purchases/:orderId/receive`, `GET ${W}/quality`] },
   { group: 'งานหน้าคลัง', id: 'pick', role: 'operator', name: 'หยิบของออก', what: 'เบิกทีละรายการ หยิบตามใบเบิก และเปิดรอบหยิบ', api: [
     'POST /api/movements', `POST ${W}/pick`, ...READ_ORDERS, `POST ${W}/orders/:orderId/pick`, `POST ${W}/rounds`, `DELETE ${W}/rounds/:roundId`,
-    `GET ${W}/rounds/:roundId/zones/:zone`, `POST ${W}/rounds/:roundId/zones/:zone/take`, `POST ${W}/rounds/:roundId/zones/:zone/pick`, `POST ${W}/rounds/:roundId/zones/:zone/missing`] },
+    `GET ${W}/rounds/:roundId/zones/:zone`, `POST ${W}/rounds/:roundId/zones/:zone/take`, `POST ${W}/rounds/:roundId/zones/:zone/pick`, `POST ${W}/rounds/:roundId/zones/:zone/missing`, ORDER_ERROR] },
   { group: 'งานหน้าคลัง', id: 'transfer', role: 'operator', name: 'โอนย้ายระหว่างช่อง', what: 'รวมถึงย้ายไปคลังอื่นในไซต์เดียวกัน', api: ['POST /api/movements', `POST ${W}/empty-cells`] },
   { group: 'งานหน้าคลัง', id: 'orders', role: 'operator', name: 'เขียนใบเบิก', what: 'สร้าง แก้ และยกเลิกใบเบิก', api: [
-    ...READ_ORDERS, `POST ${W}/orders`, `PUT ${W}/orders/:orderId`, `DELETE ${W}/orders/:orderId`] },
+    ...READ_ORDERS, `POST ${W}/orders`, `PUT ${W}/orders/:orderId`, `DELETE ${W}/orders/:orderId`, ORDER_ERROR] },
   { group: 'งานหน้าคลัง', id: 'ship', role: 'operator', name: 'แพ็กและส่งขึ้นรถ', what: 'แพ็ก พิมพ์ป้าย ส่งขึ้นรถ และใส่เลขติดตาม', api: [
     ...READ_SHIPPING, `GET ${W}/packings/:orderId`, `PUT ${W}/packings/:orderId`, `POST ${W}/packings/:orderId/reopen`, `POST ${W}/packings/:orderId/skip`,
-    `POST ${W}/shipments`, `PUT ${W}/shipments/:shipmentId`] },
+    `POST ${W}/shipments`, `PUT ${W}/shipments/:shipmentId`, ORDER_ERROR] },
   { group: 'งานหน้าคลัง', id: 'count', role: 'operator', name: 'นับของ', what: 'นับตามใบนับ และนับสต็อกตั้งต้น', api: [
     ...READ_COUNTS, `GET ${W}/counts/:countId/cells/:cellId`, `PUT ${W}/counts/:countId/cells/:cellId`, `POST ${W}/opening/lines`, `PUT ${W}/opening/counts`] },
   { group: 'งานหัวหน้า', id: 'adjust', role: 'manager', name: 'ปรับยอดสต็อก', what: 'แก้ยอดในช่องพร้อมเหตุผล', api: [`POST ${W}/adjust`] },
@@ -42,6 +43,7 @@ export const RIGHTS = [
   { group: 'งานหัวหน้า', id: 'quality', role: 'manager', name: 'ตัดสินผล QC', what: 'ให้ผ่าน ไม่ผ่าน และกักของไม่ให้เบิก', api: [`GET ${W}/quality`, `POST ${W}/quality`] },
   { group: 'งานหัวหน้า', id: 'ship_manage', role: 'manager', name: 'คุมงานจัดส่ง', what: 'ยกเลิกเที่ยวส่ง และแก้รายชื่อขนส่ง', api: [
     ...READ_SHIPPING, `DELETE ${W}/shipments/:shipmentId`, 'POST /api/carriers', 'PUT /api/carriers/:id'] },
+  { group: 'งานหัวหน้า', id: 'kpi', role: 'manager', name: 'ดู KPI คลัง', what: 'ความแม่นยำ ความเร็วหยิบ และการใช้พื้นที่ ดาวน์โหลดเป็น Excel และ PDF', api: [`GET ${W}/kpi`] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ และนำเข้าจาก Excel', api: ['POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'layout', role: 'manager', name: 'แก้คลังและผัง', what: 'คลัง ไซต์ ผัง 2D แบบช่อง ขนาดช่อง และปิดช่อง', api: [
     'POST /api/warehouses', 'POST /api/warehouses/import', `PUT ${W}`, 'PUT /api/sites/:id', 'DELETE /api/sites/:id',

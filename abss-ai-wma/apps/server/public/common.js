@@ -8,6 +8,8 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.char
 
 /** Stock that is there but may not be picked. */
 export const HELD_TH = { qc_pending: 'รอตรวจ', damaged: 'ชำรุด', on_hold: 'พักไว้' };
+/** What can be wrong with a picked order. */
+export const ERROR_TH = { product: 'ผิดสินค้า', quantity: 'ผิดจำนวน', lot: 'ผิด Lot หรือวันหมดอายุ', damaged: 'ของเสียหาย', other: 'อื่นๆ' };
 export const conditionChip = (condition) => (HELD_TH[condition] ? `<span class="chip held ${esc(condition)}">${HELD_TH[condition]}</span>` : '');
 
 // The same number, written with 12 digits (UPC-A) or with a zero in front (EAN-13): scanners differ.

@@ -31,6 +31,7 @@ const NAV = [
     { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
   ] },
   { title: 'ตรวจสอบและตั้งค่า', items: [
+    { id: 'kpi', href: '/kpi.html', label: 'KPI คลัง', need: 'kpi', icon: '<path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/>' },
     { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
     { id: 'connect', href: '/connect.html', label: 'เชื่อมระบบภายนอก', need: 'people', icon: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>' },
     { id: 'files', href: '/files.html', label: 'รับไฟล์อัตโนมัติ', need: 'files', icon: '<path d="M3 6.5h6l2 2.5h10v10.5H3z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/>' },

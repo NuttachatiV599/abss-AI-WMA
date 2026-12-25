@@ -39,6 +39,7 @@ const ORDER = `o.id, o.no, o.status, o.ref_doc AS "refDoc", o.note, o.revision, 
   o.closed_by AS "closedBy", o.closed_at AS "closedAt",
   (SELECT r.no FROM pick_rounds r WHERE r.id = o.round_id) AS "roundNo", (SELECT f.no FROM pick_orders f WHERE f.id = o.rest_of) AS "restOfNo",
   (SELECT f.no FROM pick_orders f WHERE f.rest_of = o.id) AS "restNo",
+  (SELECT json_build_object('kind', x.kind, 'note', x.note, 'by', x.reported_by) FROM pick_errors x WHERE x.order_id = o.id) AS error,
   (SELECT json_agg(json_build_object('sku', p.sku, 'name', p.name, 'qty', n.qty, 'uom', n.uom, 'lotNo', n.lot_no) ORDER BY n.line_no)
      FROM pick_order_lines n JOIN products p ON p.id = n.product_id WHERE n.order_id = o.id) AS lines`;
 
@@ -120,7 +121,7 @@ export async function cancelOrder(tx: Tx, warehouseId: string, id: string, actor
   return { id, no };
 }
 
-export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: { save?: boolean; plan?: string }, actor: string): Promise<OrderPlan> {
+export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: { save?: boolean; plan?: string; seconds?: unknown }, actor: string): Promise<OrderPlan> {
   // The order is locked first and the stock second, by everyone, so two confirmations wait for each other.
   const order = await findOpen(tx, warehouseId, id, Boolean(input.save));
   const { taken, short, skipped } = await allot(tx, warehouseId, [id], Boolean(input.save));
@@ -151,7 +152,38 @@ export async function pickOrder(tx: Tx, warehouseId: string, id: string, input: 
       line: line.id, product: line.product_id, qty, uom: line.base_uom, cell: row.location_id, lot: row.lot_no, serial: row.serial_no, unit: row.handling_unit_id,
     }))), `PICK-${order.no}`, actor]);
   await closeOrder(tx, id, 'picked', actor);
+  await recordWalk(tx, warehouseId, { orderId: id }, new Set(taken.map((t) => t.row.id)).size, input.seconds, actor);
   return plan;
+}
+
+const WALK_MAX = 7 * 86_400; // seconds
+/** How long the picker's device says the walk took, for the KPI page. A device that does not say is no reason to refuse the goods. */
+export async function recordWalk(tx: Tx, warehouseId: string, of: { orderId?: string; roundId?: string }, picks: number, seconds: unknown, actor: string): Promise<void> {
+  if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > WALK_MAX) return;
+  await tx.query('INSERT INTO pick_walks (warehouse_id, order_id, round_id, picks, seconds, picked_by) VALUES ($1, $2, $3, $4, $5, $6)',
+    [warehouseId, of.orderId ?? null, of.roundId ?? null, picks, seconds, actor]);
+}
+
+const ERROR_KINDS = ['product', 'quantity', 'lot', 'damaged', 'other'];
+/** Says that a picked order turned out wrong, or with `kind` null that it did not. Stock stays as it is: that is corrected by an adjustment or a receipt. */
+export async function reportError(tx: Tx, warehouseId: string, id: string, input: { kind?: unknown; note?: unknown }, actor: string) {
+  const order = (await tx.query('SELECT no, status FROM pick_orders WHERE id = $2 AND warehouse_id = $1 FOR UPDATE', [warehouseId, id])).rows[0];
+  if (!order) throw httpError(404, 'ไม่พบใบเบิกนี้');
+  if (order.status !== 'picked') throw httpError(409, `PICK-${order.no} ยังไม่ได้เบิก แจ้งหยิบผิดได้หลังเบิกแล้ว`);
+  const before = (await tx.query('SELECT kind AS "errorKind", note FROM pick_errors WHERE order_id = $1', [id])).rows[0] ?? null;
+  if (input.kind === null) {
+    if (!before) return { id, no: order.no };
+    await tx.query('DELETE FROM pick_errors WHERE order_id = $1', [id]);
+    await audit(tx, 'pick_order', id, 'not_wrong', before, null, actor);
+    return { id, no: order.no };
+  }
+  if (!ERROR_KINDS.includes(String(input.kind))) throw httpError(400, 'เลือกว่าผิดเรื่องอะไร');
+  const after = { errorKind: String(input.kind), note: text(input.note, 'รายละเอียด', 200, input.kind === 'other') };
+  await tx.query(
+    `INSERT INTO pick_errors (order_id, kind, note, reported_by) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (order_id) DO UPDATE SET kind = $2, note = $3, reported_by = $4, reported_at = now()`, [id, after.errorKind, after.note, actor]);
+  await audit(tx, 'pick_order', id, 'wrong', before, after, actor);
+  return { id, no: order.no };
 }
 
 export interface Take { line: OpenLine; row: Balance; qty: number; available: number }

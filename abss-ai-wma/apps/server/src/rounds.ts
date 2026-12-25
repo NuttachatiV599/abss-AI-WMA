@@ -8,7 +8,7 @@ import { readCount } from './adjust.ts';
 import { text } from './fields.ts';
 import { round } from './goods.ts';
 import { reachCells, type Reach } from './in-front.ts';
-import { allot, closeOrder, groupBy, insertOrder, type NewLine, type Short, type Skipped, type Take } from './orders.ts';
+import { allot, closeOrder, groupBy, insertOrder, recordWalk, type NewLine, type Short, type Skipped, type Take } from './orders.ts';
 import { freeStock, lockStock, takeFifo, type Balance } from './pick.ts';
 import { lockArrivals } from './putaway.ts';
 import { audit } from './rows.ts';
@@ -187,7 +187,7 @@ export async function takeZone(tx: Tx, warehouseId: string, roundId: string, zon
 }
 
 /** Takes everything that is left of the zone out of stock at once, or nothing. Each order keeps its own reference in the ledger. */
-export async function pickZone(tx: Tx, warehouseId: string, roundId: string, zone: string, input: { plan?: string }, actor: string): Promise<Settled> {
+export async function pickZone(tx: Tx, warehouseId: string, roundId: string, zone: string, input: { plan?: string; seconds?: unknown }, actor: string): Promise<Settled> {
   await findRound(tx, warehouseId, roundId, true);
   const waiting = await seenByPicker(tx, warehouseId, roundId, zone, input.plan, actor);
   const closed = [...new Set(waiting.filter((k) => k.status !== 'active').map((k) => k.code))];
@@ -201,6 +201,7 @@ export async function pickZone(tx: Tx, warehouseId: string, roundId: string, zon
       WHERE k.id = ANY($2::uuid[]) AND n.id = k.line_id AND o.id = n.order_id AND p.id = k.product_id`, [warehouseId, waiting.map((k) => k.id), actor]);
   await tx.query('INSERT INTO pick_order_picks (line_id, movement_id) SELECT line_id, movement_id FROM pick_round_picks WHERE id = ANY($1::uuid[])', [waiting.map((k) => k.id)]);
   await tx.query('UPDATE pick_round_zones SET picker = $3 WHERE round_id = $1 AND zone_code = $2', [roundId, zone, actor]);
+  await recordWalk(tx, warehouseId, { roundId }, new Set(waiting.map((k) => k.balance_id)).size, input.seconds, actor);
   return settle(tx, warehouseId, roundId, actor);
 }
 

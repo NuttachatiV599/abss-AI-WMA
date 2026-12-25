@@ -1,7 +1,7 @@
 // The history in words: what an event is called, and what changed from what to what. The rows come from src/history.ts.
 
 import { REASON_TH } from './adjust-dialog.js';
-import { HELD_TH, fmt } from './common.js';
+import { ERROR_TH, HELD_TH, fmt } from './common.js';
 import { ROLE_TH, nameOf } from './roles.js';
 
 export const KIND_TH = { stock: 'สต็อกเข้าออก', documents: 'ใบสั่งซื้อ ใบเบิก จัดส่ง', counts: 'นับสต็อก', layout: 'คลังและผัง', master: 'สินค้าและขนส่ง', people: 'ผู้ใช้และสิทธิ์' };
@@ -10,7 +10,7 @@ export const KIND_TH = { stock: 'สต็อกเข้าออก', document
 export const EVENT_TH = {
   'stock.receive': 'รับเข้า', 'stock.pick': 'เบิก', 'stock.transfer': 'โอนย้าย', 'stock.adjust': 'ปรับยอด', 'stock.count': 'ตั้งยอดเริ่มต้น', 'stock.status': 'เปลี่ยนสภาพของ', 'stock.putaway': 'เก็บเข้าช่อง',
   'purchase_order.create': 'เขียนใบสั่งซื้อ', 'purchase_order.edit': 'แก้ใบสั่งซื้อ', 'purchase_order.cancel': 'ยกเลิกใบสั่งซื้อ', 'purchase_order.close': 'ปิดยอดค้างใบสั่งซื้อ',
-  'pick_order.create': 'เขียนใบเบิก', 'pick_order.edit': 'แก้ใบเบิก', 'pick_order.cancel': 'ยกเลิกใบเบิก',
+  'pick_order.create': 'เขียนใบเบิก', 'pick_order.edit': 'แก้ใบเบิก', 'pick_order.cancel': 'ยกเลิกใบเบิก', 'pick_order.wrong': 'แจ้งหยิบผิด', 'pick_order.not_wrong': 'ยกเลิกแจ้งหยิบผิด',
   'pick_round.create': 'เริ่มรอบหยิบ', 'pick_round.missing': 'แจ้งของไม่ครบ', 'pick_round.cancel': 'ยกเลิกรอบหยิบ',
   'packing.packed': 'แพ็กเสร็จ', 'packing.reopen': 'เปิดแพ็กใหม่', 'packing.skip': 'ตั้งเป็นไม่ต้องส่ง', 'packing.unskip': 'กลับมาต้องส่ง',
   'shipment.ship': 'ส่งขึ้นรถ', 'shipment.edit': 'แก้เที่ยวส่ง', 'shipment.cancel': 'ยกเลิกเที่ยวส่ง',
@@ -45,6 +45,7 @@ const FIELDS = {
   bayWidthsMm: ['ความกว้างช่อง (มม.)', list], levelHeightsMm: ['ความสูงชั้น (มม.)', list], rows: ['จำนวนแถว', fmt], rowGapMm: ['ระยะระหว่างแถว', mm], positionsPerCell: ['ตำแหน่งต่อช่อง', fmt],
   zone_type: ['ประเภทโซน', (v) => ZONE_TH[v] ?? v], site_name: ['ไซต์'], address: ['ที่อยู่'], phone: ['โทร'], trackingUrl: ['ลิงก์ติดตาม'], active: ['ใช้งาน', yes],
   supplier: ['ผู้ขาย'], expectedDate: ['กำหนดส่ง'], inspect: ['ต้องตรวจ QC', yes], refDoc: ['อ้างอิง'], note: ['หมายเหตุ'], lines: ['รายการ', goods],
+  errorKind: ['ผิดเรื่อง', (v) => ERROR_TH[v] ?? v],
   carrier: ['ขนส่ง'], plate: ['ทะเบียนรถ'], driver: ['คนขับ'], trackingNo: ['เลขติดตาม'], recipient: ['ผู้รับ'],
   productsFile: ['ไฟล์สินค้า'], purchasesFile: ['ไฟล์ใบสั่งซื้อ'], ordersFile: ['ไฟล์ใบเบิก'], plants: ['รหัสโรงงาน'], usualWarehouse: ['คลังเมื่อไฟล์ไม่ระบุ'],
 };

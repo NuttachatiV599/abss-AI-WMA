@@ -1,0 +1,53 @@
+/* The KPI page, on screen and on A4. Colours come from style.css. */
+.report { --good: #2b59c3; --bad: #ec4647; --grid: #e7e9ee; max-width: 1240px; display: grid; gap: 16px; }
+.report.loading { opacity: .5; }
+.report > * { min-width: 0; }
+.print-head { display: none; }
+
+.span { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-bottom: 18px; max-width: 1240px; }
+.span label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; } .span input { height: 38px; color: var(--ink); }
+.presets { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.presets button { height: 36px; border: 0; border-radius: 0; background: none; color: var(--ink); padding: 0 14px; }
+.presets button + button { border-left: 1px solid var(--line); }
+.presets [aria-pressed="true"] { background: #e8eefb; color: var(--accent); font-weight: 600; }
+.presets button:focus-visible { outline-offset: -2px; }
+.files { display: flex; gap: 8px; margin-left: auto; } .files button { height: 38px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.tile { padding: 16px 18px; } .tile h2 { margin: 0; font-size: 14px; font-weight: 400; color: var(--muted); }
+.tile .value { font-size: 34px; line-height: 1.25; font-weight: 600; } .tile .value small { font-size: 15px; font-weight: 400; color: var(--muted); }
+.tile p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.tile .change { color: var(--ink); } .tile .change.better { color: #11723a; } .tile .change.worse { color: var(--danger); }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.chart { padding: 16px 18px 12px; position: relative; min-width: 0; } .chart h2, .report .card > h2 { font-size: 15px; margin: 0 0 4px; }
+.chart .key { display: flex; flex-wrap: wrap; gap: 2px 16px; min-height: 20px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.chart svg { display: block; width: 100%; height: auto; margin-top: 6px; border-radius: 6px; }
+.chart text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; } .chart text.end { fill: var(--ink); font-weight: 600; }
+.chart .grid { stroke: var(--grid); } .chart .base { stroke: #c2c7d1; } .chart .at { stroke: #8a92a3; visibility: hidden; }
+.chart .line { fill: none; stroke: var(--good); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .chart .wash { fill: var(--good); opacity: .1; } .chart circle { fill: var(--good); stroke: #fff; stroke-width: 2; }
+.chart .nothing { display: grid; place-items: center; height: 200px; margin: 6px 0 0; text-align: center; color: var(--muted); }
+.chart .tip { white-space: normal; width: max-content; max-width: 220px; line-height: 1.45; } .chart .tip b { font-size: 14px; }
+
+.report .table-scroll { margin: 6px 0 0; } .report td, .report th { padding: 7px 18px 7px 0; } .report th { white-space: nowrap; }
+.report .share { display: flex; align-items: center; gap: 10px; min-width: 150px; } .share .meter { flex: 1; margin: 0; height: 8px; background: #dfe7f7; } .share .meter > i { background: var(--good); } .share span { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.report summary { cursor: pointer; font-weight: 600; } .report .card > .muted { margin: 0; }
+.how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 12px 0 0; } .how dt { font-weight: 600; } .how dd { margin: 0; }
+
+@media (max-width: 700px) {
+  .presets { flex: 1 1 100%; } .presets button { flex: 1; height: 44px; padding: 0 6px; } .span label { flex: 1 1 40%; } .span input { height: 44px; min-width: 0; }
+  .files { flex: 1 1 100%; margin: 0; } .files button { flex: 1; height: 44px; }
+  .tiles { grid-template-columns: minmax(0, 1fr); gap: 10px; } .how { grid-template-columns: minmax(0, 1fr); gap: 0; } .how dd { margin-bottom: 10px; }
+}
+
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  body, main.page { display: block; height: auto; padding: 0; overflow: visible; background: #fff; }
+  .side, .bar, #scrim, #msg, .span, .tip, details.on-screen { display: none !important; }
+  .print-head { display: flex; justify-content: space-between; align-items: end; border-bottom: .5mm solid #000; padding-bottom: 2mm; } .print-head h1 { margin: 0; font-size: 16pt; } .print-head p { margin: 0; text-align: right; }
+  .report { gap: 4mm; max-width: none; font-size: 9.5pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .tiles { grid-template-columns: repeat(4, 1fr); gap: 3mm; } .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3mm; }
+  .card { padding: 3mm; border-radius: 2mm; break-inside: avoid; } .card.long { break-inside: auto; } .card.long h2, .report thead { break-after: avoid; } .report tr { break-inside: avoid; }
+  .tile .value { font-size: 19pt; } .tile .value small { font-size: 9pt; } .tile h2, .tile p { font-size: 8.5pt; }
+}

@@ -1,7 +1,7 @@
 // Pick orders: write one with several products, see which wait, cancel, and look back at what was taken from where; and
 // combine several into a pick round, split by zone. Picking itself happens on the 3D page (order-panel.js) and the phone.
 
-import { $, api, esc, factorOf, findProduct } from './common.js';
+import { $, ERROR_TH, api, esc, factorOf, findProduct } from './common.js';
 import { lotPicker } from './lot-picker.js';
 import { settledText } from './rounds.js';
 import { can, openPage } from './shell.js';
@@ -49,9 +49,9 @@ function render() {
   $('#closed-section').hidden = closed.length === 0;
   $('#closed').innerHTML = `<thead><tr><th>ใบเบิก</th><th>สินค้า</th><th>ผล</th><th>โดย</th><th></th></tr></thead><tbody>${closed.map((o) => `<tr>
     <td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
-    <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span>${o.roundNo ? `<div class="muted small">ROUND-${o.roundNo}</div>` : ''}${o.restNo ? `<div class="small warned">ไม่ครบ ที่ขาดอยู่ใน PICK-${o.restNo}</div>` : ''}</td>
+    <td><span class="chip ${o.status}">${o.status === 'picked' ? 'เบิกแล้ว' : 'ยกเลิก'}</span>${o.roundNo ? `<div class="muted small">ROUND-${o.roundNo}</div>` : ''}${o.restNo ? `<div class="small warned">ไม่ครบ ที่ขาดอยู่ใน PICK-${o.restNo}</div>` : ''}${o.error ? `<div class="small warned">หยิบผิด: ${ERROR_TH[o.error.kind]}${o.error.note ? ` · ${esc(o.error.note)}` : ''}</div>` : ''}</td>
     <td>${esc(o.closedBy)}<div class="muted small">${when(o.closedAt)}</div></td>
-    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button> <a class="button ghost" data-need="ship ship_manage" href="${pageUrl('/shipping.html', state.warehouse)}#pack=${o.id}">แพ็ก / ส่ง</a>` : ''}</td></tr>`).join('')}</tbody>`;
+    <td class="do">${o.status === 'picked' ? `<button type="button" class="ghost" data-look="${o.id}">หยิบจากไหน</button> <a class="button ghost" data-need="ship ship_manage" href="${pageUrl('/shipping.html', state.warehouse)}#pack=${o.id}">แพ็ก / ส่ง</a> <button type="button" class="ghost" data-need="pick orders ship" data-wrong="${o.id}">${o.error ? 'แก้ที่แจ้ง' : 'แจ้งหยิบผิด'}</button>` : ''}</td></tr>`).join('')}</tbody>`;
 }
 
 async function reload(done = '') {
@@ -278,11 +278,38 @@ async function openPicked(id) {
   dialog.showModal();
 }
 
+/** Found wrong afterwards, at the packing table or by the customer. It counts against order accuracy on the KPI page. */
+function openWrong(o) {
+  const dialog = document.createElement('dialog');
+  dialog.innerHTML = `<form class="form"><h2>แจ้งหยิบผิด PICK-${o.no}</h2>
+    <label>ผิดเรื่องอะไร <select name="kind" required><option value="">เลือก</option>${Object.entries(ERROR_TH).map(([k, name]) => `<option value="${k}" ${k === o.error?.kind ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+    <label>รายละเอียด <input name="note" maxlength="200" value="${esc(o.error?.note)}" placeholder="เช่น ส่งน้ำมันถั่วเหลืองแทนน้ำมันปาล์ม 2 ปี๊บ"></label>
+    <p class="muted">ใช้คิดความแม่นยำในหน้า KPI สต็อกไม่เปลี่ยน ถ้ายอดผิดด้วยให้ปรับยอดที่ช่องนั้น</p>
+    <p class="msg err" role="alert"></p>
+    <div class="dialog-actions">${o.error ? '<button type="button" class="danger" data-clear>ไม่ผิดแล้ว ลบที่แจ้ง</button>' : ''}<button type="button" class="ghost" data-close>ปิด</button><button>บันทึก</button></div></form>`;
+  const { kind, note } = dialog.querySelector('form').elements;
+  const save = async (body, done) => {
+    try {
+      await api(url(`/${o.id}/error`), { method: 'PUT', body: JSON.stringify(body) });
+      dialog.close();
+      await reload(done);
+    } catch (e) { dialog.querySelector('.msg').textContent = e.message; }
+  };
+  kind.addEventListener('change', () => { note.required = kind.value === 'other'; });
+  dialog.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); save({ kind: kind.value, note: note.value }, `แจ้งหยิบผิด PICK-${o.no} แล้ว`); });
+  dialog.querySelector('[data-clear]')?.addEventListener('click', () => save({ kind: null }, `ลบที่แจ้งหยิบผิดของ PICK-${o.no} แล้ว`));
+  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 // ───────────────────────── boot ─────────────────────────
 const attempt = (work) => work().catch((e) => say(e.message, false));
 
 document.querySelector('main').addEventListener('click', (e) => {
-  const { edit, cancel, look, cancelRound } = e.target.dataset;
+  const { edit, cancel, look, wrong, cancelRound } = e.target.dataset;
+  if (wrong) openWrong(state.closed.find((o) => o.id === wrong));
   if (edit) openEditor(state.open.find((o) => o.id === edit));
   if (look) attempt(() => openPicked(look));
   if (cancelRound) {

@@ -114,11 +114,11 @@ function unzip(bytes) {
 }
 
 /**
- * An .xlsx of one sheet as a Blob. `columns` are `[{ title, width, format }]`; format 'text' keeps "0012" and "2611-01"
+ * An .xlsx as a Blob, one `{ name, columns, rows }` per sheet. `columns` are `[{ title, width, format }]`; format 'text' keeps "0012" and "2611-01"
  * as typed, also in the empty rows people fill in, and 'date' shows a date. `rows` are arrays of text and numbers;
  * a date is a number from toExcelDate().
  */
-export function writeXlsx(sheetName, columns, rows) {
+export function writeWorkbook(sheets) {
   const xml = (v) => String(v).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const cell = (v, style) => (v === '' ? '' : typeof v === 'number' ? `<c${style ? ` s="${style}"` : ''}><v>${v}</v></c>` : `<c${style ? ` s="${style}"` : ''} t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`);
   const STYLES = { text: 1, date: 2 };
@@ -128,15 +128,17 @@ export function writeXlsx(sheetName, columns, rows) {
   const at = (i, row) => String.fromCharCode(65 + i) + row;
   const line = (cells, row, style) => `<row r="${row}">${cells.map((v, i) => cell(v, style(i)).replace('<c', `<c r="${at(i, row)}"`)).join('')}</row>`;
   return zip({
-    '[Content_Types].xml': `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '[Content_Types].xml': `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     '_rels/.rels': `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    'xl/workbook.xml': `${head}<workbook ${main} xmlns:r="${rel}"><sheets><sheet name="${xml(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    'xl/_rels/workbook.xml.rels': `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/workbook.xml': `${head}<workbook ${main} xmlns:r="${rel}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
     // 0 plain · 1 text · 2 date (14 = the reader's own short date) · 3 heading
     'xl/styles.xml': `${head}<styleSheet ${main}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf xfId="0"/><xf xfId="0" numFmtId="49" applyNumberFormat="1"/><xf xfId="0" numFmtId="14" applyNumberFormat="1"/><xf xfId="0" fontId="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-    'xl/worksheets/sheet1.xml': `${head}<worksheet ${main}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1" style="${STYLES[c.format] ?? 0}"/>`).join('')}</cols><sheetData>${line(columns.map((c) => c.title), 1, () => 3)}${rows.map((r, i) => line(r, i + 2, (k) => STYLES[columns[k].format])).join('')}</sheetData></worksheet>`,
+    ...Object.fromEntries(sheets.map(({ columns, rows }, n) => [`xl/worksheets/sheet${n + 1}.xml`, `${head}<worksheet ${main}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1" style="${STYLES[c.format] ?? 0}"/>`).join('')}</cols><sheetData>${line(columns.map((c) => c.title), 1, () => 3)}${rows.map((r, i) => line(r, i + 2, (k) => STYLES[columns[k].format])).join('')}</sheetData></worksheet>`])),
   });
 }
+/** The same with one sheet. */
+export const writeXlsx = (name, columns, rows) => writeWorkbook([{ name, columns, rows }]);
 
 /** Files into a zip, not compressed. */
 function zip(files) {

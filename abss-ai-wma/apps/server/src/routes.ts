@@ -12,7 +12,7 @@ import { assertFits, calculateCapacity, fillUnknown } from './capacity.ts';
 import { readGoods, requireTrace } from './goods.ts';
 import { reachCells } from './in-front.ts';
 import { listLots, pickFifo } from './pick.ts';
-import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
+import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, reportError, updateOrder } from './orders.ts';
 import { cancelRound, createRound, getZoneWalk, listRounds, pickZone, reportMissing, takeZone } from './rounds.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { cellEdits, cellsNow, editCell, editChoices, mergeCells, restoreCell, splitCell } from './site-edits.ts';
@@ -28,6 +28,7 @@ import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { getEvent, listHistory } from './history.ts';
+import { getKpi } from './kpi.ts';
 import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
@@ -238,6 +239,10 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.delete('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'orders', (tx, me) => cancelOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
   // Called twice, like the single pick: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/orders/:orderId/pick', (c) => reply(c, 'pick', async (tx, me) => pickOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+
+  app.put('/api/warehouses/:id/orders/:orderId/error', (c) => reply(c, 'pick orders ship', async (tx, me) => reportError(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+
+  app.get('/api/warehouses/:id/kpi', (c) => reply(c, 'kpi', (tx) => getKpi(tx, uuidParam(c, 'id'), c.req.query())));
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'receive', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
