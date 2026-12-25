@@ -4,8 +4,9 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, fmt, esc, api, factorOf, findProduct, fullBySize } from './common.js';
+import { $, HELD_TH, conditionChip, fmt, esc, api, factorOf, findProduct, fullBySize } from './common.js';
 import { REASON_TH, openAdjust } from './adjust-dialog.js';
+import { openDecision } from './quality-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
@@ -298,11 +299,11 @@ async function select(id) {
     </dl>
     <h3>สินค้าในช่อง</h3>
     ${d.stock.length ? `<table><thead><tr><th>SKU</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}<div><button type="button" class="link small need-manager" data-adjust="${s.id}">ปรับยอด</button></div></td></tr>`).join('')}
+      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}${s.stock_status === 'good' ? '' : `<div>${conditionChip(s.stock_status)}</div>`}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}<div><button type="button" class="link small need-manager" data-adjust="${s.id}">ปรับยอด</button></div><div><button type="button" class="link small need-manager" data-decide="${s.id}">${s.stock_status === 'good' ? 'กักของ' : 'ผลตรวจ'}</button></div></td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
       <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
-      ${d.stock.length ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button><button data-act="transfer" class="need-operator">โอนจากช่องนี้</button>' : ''}
+      ${d.stock.some((s) => s.stock_status === 'good') ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button><button data-act="transfer" class="need-operator">โอนจากช่องนี้</button>' : ''}
       ${['active', 'blocked'].includes(d.status) ? '<button data-act="edit" class="need-manager">แก้ขนาด แบ่ง รวม</button>' : ''}
       <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
       <a class="button ghost need-operator" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(d.code)}">พิมพ์ป้าย</a>
@@ -310,17 +311,20 @@ async function select(id) {
     </div>
     <p class="msg" id="detail-msg" role="status"></p>
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
-      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}${h.other_warehouse ? `<div class="muted small">${h.direction === 'in' ? 'จาก' : 'ไป'} ${esc(h.other_warehouse)} ${esc(h.other_code)}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
+      ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.from_status && h.to_status && h.from_status !== h.to_status ? `<div class="muted small">${HELD_TH[h.from_status] ?? 'ใช้ได้'} → ${HELD_TH[h.to_status] ?? 'ใช้ได้'}</div>` : ''}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}${h.other_warehouse ? `<div class="muted small">${h.direction === 'in' ? 'จาก' : 'ไป'} ${esc(h.other_warehouse)} ${esc(h.other_code)}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.movement_type === 'status' ? '' : h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
     </tbody></table>` : ''}
     ${editsHtml(d.edits)}`;
 
-  for (const b of el.querySelectorAll('[data-adjust]')) {
-    b.onclick = () => openAdjust(state.warehouse, d, d.stock.find((s) => s.id === b.dataset.adjust), async (text) => {
-      await reload();
-      await select(d.id);
-      $('#detail-msg').className = 'msg ok';
-      $('#detail-msg').textContent = text;
-    });
+  const changed = async (text) => {
+    await reload();
+    await select(d.id);
+    $('#detail-msg').className = 'msg ok';
+    $('#detail-msg').textContent = text;
+  };
+  for (const b of el.querySelectorAll('[data-adjust]')) b.onclick = () => openAdjust(state.warehouse, d, d.stock.find((s) => s.id === b.dataset.adjust), changed);
+  for (const b of el.querySelectorAll('[data-decide]')) {
+    const s = d.stock.find((x) => x.id === b.dataset.decide);
+    b.onclick = () => openDecision(state.warehouse, { id: s.id, version: s.version, code: d.code, sku: s.sku, lotNo: s.lot_no, uom: s.base_uom, qty: s.qty, free: s.qty - s.qty_reserved, condition: s.stock_status }, changed);
   }
   el.querySelector('.actions').onclick = async (ev) => {
     const act = ev.target.dataset.act;
@@ -414,7 +418,7 @@ async function showSource({ fresh = false } = {}) {
   if (!stock) return;
   const goods = stock.filter((s) => s.stock_status === 'good');
   el.innerHTML = goods.length ? `<span class="muted small">ในช่องนี้มี แตะเพื่อเลือก</span>${goods.map((s) => `<button type="button" class="ghost" data-sku="${esc(s.sku)}" data-lot="${esc(s.lot_no)}">${esc(s.sku)} · ${s.lot_no ? `Lot ${esc(s.lot_no)}` : 'ไม่มี Lot'} · ${fmt(s.qty)} ${esc(s.base_uom)}</button>`).join('')}`
-    : '<span class="muted small">ช่องนี้ว่าง</span>';
+    : `<span class="muted small">${stock.length ? 'ของในช่องนี้รอตรวจหรือชำรุด ย้ายได้ในหน้าตรวจ QC' : 'ช่องนี้ว่าง'}</span>`;
 }
 $('#source').addEventListener('click', (e) => {
   const { sku, lot } = e.target.dataset;

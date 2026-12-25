@@ -67,6 +67,14 @@ What the app does today:
 - **FIFO picking**: a pick without a Location lets the system choose the cells, oldest received day first (then the earliest expiry),
   shows them in order and lights them on the 3D floor, and takes exactly that plan on confirmation. Expired goods and closed cells are
   skipped and named. Naming a Location still picks from that cell. Goods keep their received date when they move.
+- **Purchase orders** (`/purchases.html`; หัวหน้าคลัง writes, พนักงานคลัง receives): what a supplier should bring, received in as many deliveries as it takes.
+  Each row of a delivery has its Lot, expiry and condition (**ใช้ได้**, **รอตรวจ** or **ชำรุด**); **ดูช่องวาง** plans the cells of the whole delivery and
+  **ยืนยันรับเข้าตามนี้** saves exactly that, or nothing. More than what is still to come is refused until the order is edited. Damaged goods count as arrived. The
+  order closes itself when everything has come; **ปิดยอดค้าง** gives up the rest. An order marked **ต้องตรวจ QC** takes nothing in as good.
+- **QC** (`/quality.html`, หัวหน้าคลัง decides): goods that wait for inspection or are damaged are in the warehouse and take up room, but FIFO, pick orders and
+  transfers never touch them. A decision covers all or part of a balance, may move it to another cell, and is kept with who, when and a note; received
+  and expiry dates stay. A zone of type รอตรวจ in the Layout Editor gets such goods first, and is never offered to good ones. **กักของ** in
+  the 3D cell detail takes good stock out of picking the same way. Damaged goods leave through an adjustment, reason คืนผู้ขาย or ทิ้งแล้ว.
 - **Pick orders** (`/orders.html`, พนักงานคลัง and up): several products on one order (up to 200 lines), typed or scanned; scanning the same thing again
   counts one more. **หยิบ** opens it on the 3D floor: FIFO chooses the goods of every line, and the cells are numbered in walking order, one zone
   after the other. The Lot box suggests the product's Lots in FIFO order with received and expiry dates; left empty,
@@ -195,6 +203,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `apps/server/src/backup.ts`, `public/backup.*`, `public/backup-sheets.js`, `public/offline-copy.js`, `public/sw.js` | Working while the system is down: the copy on the device, the day's file, the paper. A new file the backup page imports goes in `FILES` (a test checks) |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
+| `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
@@ -277,6 +286,11 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | GET · POST | `/api/warehouses/:id/orders` | Open and recently closed pick orders with the free stock; write one: `{ refDoc, note, lines: [{ sku, qty, uom, lotNo }] }` |
 | GET · PUT · DELETE | `/api/warehouses/:id/orders/:orderId` | One order and where its goods came from; replace it (`revision`); cancel it |
 | POST | `/api/warehouses/:id/orders/:orderId/pick` | `{ save, plan }`: the walk for the whole order, or take it |
+| GET · POST | `/api/warehouses/:id/purchases` | Open and recently closed purchase orders with what has arrived; write one: `{ code, supplier, expectedDate, inspect, note, lines: [{ sku, qty, uom }] }` |
+| GET · PUT · DELETE | `/api/warehouses/:id/purchases/:orderId` | One order and its deliveries; replace it (`revision`); cancel it while nothing has come |
+| POST | `/api/warehouses/:id/purchases/:orderId/receive` | `{ rows: [{ lineId, qty, uom, lotNo, expiryDate, condition, toCode }], refDoc, avoid, save, plan }`: the cells for a delivery, or put it there |
+| POST | `/api/warehouses/:id/purchases/:orderId/close` | `{ revision }`: the rest will not come |
+| GET · POST | `/api/warehouses/:id/quality` | Goods that may not be picked and the latest decisions; decide: `{ balanceId, version, qty, condition, toCode, note }` |
 | GET | `/api/warehouses/:id/backup` | All stock, products, empty cells and open orders at this moment, and the last download |
 | POST | `/api/warehouses/:id/backup/exported` | `{ takenAt }`: note who downloaded the day's file |
 | GET · DELETE | `/api/warehouses/:id/opening` | The open count sheet and the confirmed ones; throw the open one away |
@@ -298,4 +312,4 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 
 ## Not built yet
 
-Sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, PO documents, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.
+Sizes of packs (a case is counted by the size of its base unit), working out many existing cells at once, purchase orders from Excel, undoing a delivery, part-picked orders, lanes several pallets deep (drive-in) in what to move first, pathfinding, and slotting by how often a product is picked.

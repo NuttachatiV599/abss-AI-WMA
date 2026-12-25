@@ -1,5 +1,4 @@
 /* Cycle counts. Colours come from style.css, .tap / .mono and the camera from phone.css. */
-.plain { margin: 0; }
 .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
 .group { padding: 14px 18px; }
 .group b { font-size: 26px; line-height: 1.2; } .group .name { font-weight: 600; }

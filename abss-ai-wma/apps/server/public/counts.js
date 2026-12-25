@@ -2,7 +2,7 @@
 // A counter sees what to look for and is told only whether it agrees; the numbers are for the manager who closes it.
 
 import { REASON_TH, reasonOptions } from './adjust-dialog.js';
-import { $, api, esc, findProduct, fmt } from './common.js';
+import { $, HELD_TH, api, esc, findProduct, fmt } from './common.js';
 import { scanCode } from './scanner.js';
 import { openPage } from './shell.js';
 
@@ -157,7 +157,6 @@ async function closeCount() {
 
 // ───────────────────────── one cell ─────────────────────────
 let sheet = null; // { locationId, code, seen, goods, found }
-const STATUS = { damaged: 'ชำรุด', qc_pending: 'รอตรวจ', on_hold: 'พักไว้' };
 const productOf = (sku) => state.products.find((p) => p.sku === sku);
 
 async function openCell(locationId) {
@@ -173,7 +172,7 @@ function amountsHtml(sku) {
   return `<div class="amounts">${[...packs, { uom: p.base_uom, factor: 1 }].map((u) => `<label>${esc(u.uom)}${u.factor > 1 ? ` (${fmt(u.factor)} ${esc(p.base_uom)})` : ''}<input type="number" min="0" step="any" inputmode="decimal" data-factor="${u.factor}" aria-label="${esc(`${sku} ${u.uom}`)}"></label>`).join('')}</div>`;
 }
 const goodsHtml = (g, kind, i, again) => `<div class="goods-line ${again ? 'again' : ''}" data-kind="${kind}" data-i="${i}">
-  <div class="top"><div><b class="mono">${esc(g.sku)}</b> ${STATUS[g.stockStatus] ? `<span class="chip">${STATUS[g.stockStatus]}</span>` : ''}<small>${esc(g.name)}</small><small>${esc([g.lotNo && `Lot ${g.lotNo}`, g.serialNo && `S/N ${g.serialNo}`, g.unitCode, g.expiryDate && `หมดอายุ ${g.expiryDate}`].filter(Boolean).join(' · '))}</small></div>
+  <div class="top"><div><b class="mono">${esc(g.sku)}</b> ${HELD_TH[g.stockStatus] ? `<span class="chip">${HELD_TH[g.stockStatus]}</span>` : ''}<small>${esc(g.name)}</small><small>${esc([g.lotNo && `Lot ${g.lotNo}`, g.serialNo && `S/N ${g.serialNo}`, g.unitCode, g.expiryDate && `หมดอายุ ${g.expiryDate}`].filter(Boolean).join(' · '))}</small></div>
     ${kind === 'found' ? '<button type="button" class="ghost" data-drop>เอาออก</button>' : ''}</div>${amountsHtml(g.sku)}</div>`;
 
 function drawCell(different = null) {

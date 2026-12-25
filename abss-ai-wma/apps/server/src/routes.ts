@@ -14,6 +14,8 @@ import { listLots, pickFifo } from './pick.ts';
 import { cancelOrder, createOrder, getOrder, listOrders, pickOrder, updateOrder } from './orders.ts';
 import { lockArrivals, putAway } from './putaway.ts';
 import { cellEdits, cellsNow, editCell, editChoices, mergeCells, restoreCell, splitCell } from './site-edits.ts';
+import { cancelPurchase, closePurchase, createPurchase, getPurchase, listPurchases, receivePurchase, updatePurchase } from './purchases.ts';
+import { decide, listHeld } from './quality.ts';
 import { emptyCells, type CellMove } from './stock.ts';
 import { transfer } from './transfer.ts';
 import { assertRows, createTemplate, deleteTemplate } from './templates.ts';
@@ -59,6 +61,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/^insufficient free stock/, 'สต็อกที่ว่างให้เบิกไม่พอ (Lot / สถานะต้องตรงกัน)'],
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
   [/^location (\S+) is under an opening count/, 'ช่อง $1 อยู่ในใบนับสต็อกตั้งต้น ยืนยันยอดก่อนจึงรับของเข้าได้'],
+  [/purchase_orders_live_code/, 'มีใบสั่งซื้อเลขนี้อยู่แล้วในคลังนี้'],
   [/opening_counts_(one_open|warehouse_id_no_key)/, 'มีคนอื่นเพิ่งเริ่มใบนับของคลังนี้ โหลดหน้าใหม่'],
   [/cycle_count_cells_one_open/, 'มีช่องที่คนอื่นเพิ่งเปิดใบนับไป โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
@@ -172,7 +175,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     if (q.length === 0) return [];
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     return (await tx.query(
-      `SELECT l.id AS location_id, l.code, p.sku, p.name, i.lot_no, i.expiry_date, i.qty, p.base_uom
+      `SELECT l.id AS location_id, l.code, p.sku, p.name, i.lot_no, i.expiry_date, i.stock_status, i.qty, p.base_uom
          FROM locations l
          LEFT JOIN inventory i ON i.location_id = l.id
          LEFT JOIN products p ON p.id = i.product_id
@@ -193,7 +196,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
          FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = $1 ORDER BY i.received_at, i.expiry_date NULLS LAST`,
       [loc.id])).rows;
     const history = (await tx.query(
-      `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.created_at, a.reason, a.note,
+      `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.from_status, m.to_status, m.created_at, a.reason, a.note,
               CASE WHEN m.to_location_id = $1 THEN 'in' ELSE 'out' END AS direction, o.warehouse AS other_warehouse, o.code AS other_code
          FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN stock_adjustments a ON a.movement_id = m.id
          LEFT JOIN LATERAL ( -- the other end, when it is in another warehouse
@@ -260,6 +263,19 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
   app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'operator', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // ───────────── purchase orders: written (manager) → received, one delivery at a time (operator) ─────────────
+  app.get('/api/warehouses/:id/purchases', (c) => reply(c, 'operator', (tx) => listPurchases(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/purchases', (c) => reply(c, 'manager', async (tx, me) => createPurchase(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'operator', (tx) => getPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'manager', async (tx, me) => updatePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'manager', (tx, me) => cancelPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
+  app.post('/api/warehouses/:id/purchases/:orderId/close', (c) => reply(c, 'manager', async (tx, me) => closePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  // Called twice: the plan, then the same plan with save = true.
+  app.post('/api/warehouses/:id/purchases/:orderId/receive', (c) => reply(c, 'operator', async (tx, me) => receivePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  // Goods nobody may pick, and what QC decides about them.
+  app.get('/api/warehouses/:id/quality', (c) => reply(c, 'operator', (tx) => listHeld(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/quality', (c) => reply(c, 'manager', async (tx, me) => decide(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
   app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>

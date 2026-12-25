@@ -1,7 +1,7 @@
 // The phone page: find, receive and pick by scanning, without the 3D floor. One scan button (and one box for typing or a
 // hand scanner) serves every tab; what a code does depends on the tab. The API calls are the ones the 3D page makes.
 
-import { $, api, esc, findProduct, fmt, fullBySize } from './common.js';
+import { $, HELD_TH, api, conditionChip, esc, findProduct, fmt, fullBySize } from './common.js';
 import { inFrontNote, movedEarlier } from './in-front.js';
 import { openAdjust } from './adjust-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
@@ -85,7 +85,7 @@ function suggest(products) {
 }
 
 // ───────────────────────── find ─────────────────────────
-const cellTap = (r) => `<button type="button" class="tap" data-cell="${r.location_id}"><span><b class="mono">${esc(r.code)}</b><small>${r.sku ? about([r.showSku && r.sku, r.lot_no && `Lot ${r.lot_no}`, r.expiry_date && `หมดอายุ ${r.expiry_date}`]) : 'ว่าง'}</small></span>${r.sku ? `<span class="num">${fmt(r.qty)} ${esc(r.base_uom)}</span>` : ''}</button>`;
+const cellTap = (r) => `<button type="button" class="tap" data-cell="${r.location_id}"><span><b class="mono">${esc(r.code)}</b><small>${r.sku ? about([r.showSku && r.sku, HELD_TH[r.stock_status], r.lot_no && `Lot ${r.lot_no}`, r.expiry_date && `หมดอายุ ${r.expiry_date}`]) : 'ว่าง'}</small></span>${r.sku ? `<span class="num">${fmt(r.qty)} ${esc(r.base_uom)}</span>` : ''}</button>`;
 
 const cellLinks = (cells) => `<div class="taps">${cells.map((c) => `<button type="button" class="tap" data-cell="${c.id}"><b class="mono">${esc(c.code)}</b></button>`).join('')}</div>`;
 
@@ -126,7 +126,7 @@ async function showCell(id) {
     <div class="muted">กว้าง ${fmt(d.width_mm)} × ลึก ${fmt(d.depth_mm)} × สูง ${fmt(d.height_mm)} มม.</div>
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
-    ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b><small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`])}</small></div>
+    ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b>${conditionChip(s.stock_status)}<small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`])}</small></div>
       <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}<br><button type="button" class="ghost need-manager" data-adjust="${s.id}">ปรับยอด</button></div></div>`).join('') || '<p class="muted">ว่าง</p>'}
     <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" class="need-manager" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
     ${editsHtml(d.edits)}`;

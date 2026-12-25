@@ -27,10 +27,10 @@ export interface RowResult { row: number; sku: string; name: string; action: 'cr
 
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_PACKS = 10;
-// it moved, or an opening count or a pick order names it
-const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id) OR EXISTS (SELECT 1 FROM pick_order_lines o WHERE o.product_id = p.id) OR EXISTS (SELECT 1 FROM cycle_count_lines y WHERE y.product_id = p.id))`;
+// it moved, or an opening count, a pick order or a purchase order names it
+const USED = `(EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id) OR EXISTS (SELECT 1 FROM opening_count_lines n WHERE n.product_id = p.id) OR EXISTS (SELECT 1 FROM pick_order_lines o WHERE o.product_id = p.id) OR EXISTS (SELECT 1 FROM purchase_order_lines b WHERE b.product_id = p.id) OR EXISTS (SELECT 1 FROM cycle_count_lines y WHERE y.product_id = p.id))`;
 
-/** Every product with its stock across all warehouses. `used`: it has stock history, or a count or pick order names it, so it stays, and so does its base unit. */
+/** Every product with its stock across all warehouses. `used`: it has stock history, or a count or an order names it, so it stays, and so does its base unit. */
 export async function listProducts(tx: Tx) {
   return (await tx.query(
     `SELECT p.id, p.sku, p.name, p.category, p.base_uom, p.width_mm, p.depth_mm, p.height_mm, p.weight_kg, p.max_stack_layers, p.lot_control, p.expiry_control,

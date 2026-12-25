@@ -5,7 +5,7 @@ import { httpError } from './errors.ts';
 import { blank, number, text } from './fields.ts';
 import { round } from './goods.ts';
 
-export const REASONS = ['unknown', 'lost', 'found', 'damaged', 'expired', 'entry', 'other'] as const;
+export const REASONS = ['unknown', 'lost', 'found', 'damaged', 'expired', 'returned', 'entry', 'other'] as const;
 export type Reason = (typeof REASONS)[number];
 const MAX_BASE_QTY = 1_000_000_000;
 
