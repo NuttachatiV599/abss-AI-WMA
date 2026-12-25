@@ -1,4 +1,4 @@
-// Reads the first sheet of an .xlsx file, or a .csv, and writes a simple .xlsx, with what the browser already has:
+// Reads the first sheet of an .xlsx file, or a .csv or the text SAP GUI saves (.txt, .xls), and writes a simple .xlsx, with what the browser already has:
 // an .xlsx is a zip of XML.
 // Values only. Text stays text ("00123"), numbers are numbers, a formula gives its last result.
 
@@ -12,7 +12,9 @@ export async function readTable(file) {
     try { return await readXlsx(bytes); } catch (e) { console.error(e); throw new Error('เปิดไฟล์ Excel นี้ไม่ได้ ลองบันทึกใหม่เป็น .xlsx'); }
   }
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('ไฟล์ .xls รุ่นเก่าหรือมีรหัสผ่าน เปิดใน Excel แล้วบันทึกเป็น .xlsx');
-  if (!/\.(csv|txt)$/i.test(file.name)) throw new Error('ใช้ไฟล์ .xlsx หรือ .csv');
+  // what SAP GUI calls a spreadsheet is text with tabs, or a web page, under the name of an old Excel file
+  if (/^\s*(<|MIME-Version)/i.test(new TextDecoder().decode(bytes.subarray(0, 200)).replace(/[\0\ufffd]/g, ''))) throw new Error('ไฟล์นี้เป็นหน้าเว็บที่ตั้งชื่อเป็น Excel เปิดใน Excel แล้วบันทึกเป็น .xlsx');
+  if (!/\.(csv|txt|xls)$/i.test(file.name)) throw new Error('ใช้ไฟล์ .xlsx หรือ .csv');
   return readCsv(bytes);
 }
 
@@ -170,12 +172,15 @@ function crc32(bytes) {
 }
 
 // ───────────────────────── csv ─────────────────────────
-/** UTF-8, or Windows-874 as Thai Excel saves it. Commas, semicolons or tabs; quoted cells may hold them. */
-function readCsv(bytes) {
+/** UTF-8, UTF-16 as SAP GUI may save it, or Windows-874 as Thai Excel does. Commas, semicolons, tabs or the bars of a SAP list; quoted cells may hold them. */
+export function readCsv(bytes) {
   let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-874').decode(bytes); }
-  const first = text.slice(0, text.search(/[\r\n]|$/));
-  const comma = [',', ';', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) text = new TextDecoder('utf-16le').decode(bytes);
+  else try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-874').decode(bytes); }
+  // a title may stand above the headings, so the first line alone does not tell
+  const top = text.split(/\r?\n/, 20);
+  const most = (separator) => Math.max(...top.map((line) => line.split(separator).length));
+  const comma = [',', ';', '\t', '|'].sort((a, b) => most(b) - most(a))[0];
   const table = [];
   let cells = [''], quoted = false;
   const endRow = () => { table.push({ row: table.length + 1, cells }); cells = ['']; };

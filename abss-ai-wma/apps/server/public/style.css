@@ -203,6 +203,13 @@ dialog.wide { width: min(680px, 94vw); }
 .rows .error { color: var(--danger); } .rows .warned, .tally .warned b { color: var(--warn); }
 .dialog-actions .template { margin-right: auto; }
 
+/* a file exported from SAP (sap-import.js) */
+dialog.sap { width: min(820px, 94vw); } .sap .dialog-actions { flex-wrap: wrap; }
+.match { max-height: 44vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; } .match th { position: sticky; top: 0; z-index: 1; background: #fafbfc; } .match th, .match td { padding: 6px 12px; } .match td { overflow-wrap: anywhere; } .match td:nth-child(2) { width: 42%; }
+.match .missing td:first-child { color: var(--danger); font-weight: 600; } .match .missing select { border-color: var(--danger); }
+.ask, .plants label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 12px; margin-top: 8px; }
+.sap .rows input { width: 18px; height: 18px; margin: 0; display: block; } .sap .rows td { vertical-align: top; } .sap .rows td:nth-child(3) { min-width: 120px; }
+
 /* tablets and phones: the menu slides in, panels go under the drawing */
 #scrim { display: none; }
 @media (max-width: 900px) {

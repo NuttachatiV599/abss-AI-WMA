@@ -4,6 +4,7 @@
 import { $, api, esc, factorOf, findProduct } from './common.js';
 import { lotPicker } from './lot-picker.js';
 import { settledText } from './rounds.js';
+import { openSapImport } from './sap-import.js';
 import { can, openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
@@ -326,5 +327,6 @@ const page = await openPage('orders');
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า เพิ่มคลังในหน้าคลังสินค้าก่อน', false);
 else if (page) {
   state.warehouse = page.warehouse;
-  attempt(async () => { await reload(); $('#new').disabled = false; openFromUrl(); });
+  $('#import-sap').addEventListener('click', () => openSapImport({ kind: 'orders', ...page, done: reload }));
+  attempt(async () => { await reload(); $('#new').disabled = $('#import-sap').disabled = false; openFromUrl(); });
 }

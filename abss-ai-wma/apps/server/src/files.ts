@@ -8,7 +8,7 @@ import { explain, httpError } from './errors.ts';
 import { blank, date, text } from './fields.ts';
 import {
   DEFAULT_SETTINGS, ENCODINGS, EXTENSIONS, FILE_KINDS, KIND_IDS, MAX_FILE_BYTES, SEPARATORS,
-  matchName, parseFile, readSettings, type FileKind, type FileRow, type FileSettings, type Problem,
+  matchName, parseFile, readRows, readSettings, type FileKind, type FileRow, type FileSettings, type Problem,
 } from './file-format.ts';
 import { lineReader } from './goods.ts';
 import { importProducts, type SheetRow } from './products.ts';
@@ -24,7 +24,7 @@ const MAX_DOCUMENTS = 200;
 const MAX_PROBLEMS = 100;
 const FILES_SHOWN = 200;
 
-type Tally = Record<Synced, number>;
+type Tally = Record<Synced['result'], number>;
 class Refused extends Error {
   problems: Problem[];
   constructor(problems: Problem[]) { super('refused'); this.problems = problems; }
@@ -87,58 +87,127 @@ async function takeProducts(tx: Tx, rows: FileRow[], actor: string): Promise<Tal
   return { created: count('create'), updated: count('update'), unchanged: count('same') };
 }
 
-async function takeDocuments(tx: Tx, kind: Exclude<FileKind, 'products'>, rows: FileRow[], settings: FileSettings, actor: string): Promise<Tally> {
-  const problems: Problem[] = [];
-  /** Runs `work`; what it refuses becomes a problem of this row. */
-  const about = <T>(row: number, work: () => T): T | undefined => {
-    try { return work(); } catch (err) {
-      const { status, message } = explain(err);
-      if (status >= 500) throw err;
-      problems.push({ row, text: message });
-    }
+async function takeDocuments(tx: Tx, kind: DocumentKind, rows: FileRow[], settings: FileSettings, actor: string): Promise<Tally> {
+  const { documents, loose } = await readDocuments(tx, kind, rows, settings);
+  const refuseIfAny = () => {
+    const problems = [...loose, ...documents.flatMap((d) => d.problems)];
+    if (problems.length > 0) throw new Refused(problems);
   };
+  if (documents.length > MAX_DOCUMENTS) loose.push({ row: null, text: `มี ${documents.length} ใบ รับได้ไฟล์ละไม่เกิน ${MAX_DOCUMENTS} ใบ` });
+  refuseIfAny();
+  const tally: Tally = { created: 0, updated: 0, unchanged: 0 };
+  for (const doc of documents) {
+    const done = await writeDocument(tx, kind, doc, actor);
+    if (done) tally[done.result] += 1;
+  }
+  refuseIfAny();
+  return tally;
+}
 
+type DocumentKind = Exclude<FileKind, 'products'>;
+interface Document { row: number; warehouse: string; number: string; rows: FileRow[]; problems: Problem[] }
+
+/** The rows as documents, each with what is wrong with its own rows. `loose`: rows that belong to no document or no warehouse. */
+async function readDocuments(tx: Tx, kind: DocumentKind, rows: FileRow[], settings: FileSettings): Promise<{ documents: Document[]; loose: Problem[] }> {
   const warehouses = new Map((await tx.query('SELECT id, code FROM warehouses')).rows.map((w) => [w.code as string, w.id as string]));
   const line = await lineReader(tx, rows.map((r) => r.values));
-  const documents = new Map<string, { row: number; warehouse: string; number: string; rows: FileRow[] }>();
+  const documents = new Map<string, Document>();
+  const loose: Problem[] = [];
   for (const { row, values } of rows) {
-    about(row, () => { line(values); });
-    about(row, () => { values.expectedDate = date(values.expectedDate, 'วันนัดส่ง') ?? ''; });
     const said = values.warehouse?.toUpperCase();
     const code = said ? settings.plants[said] ?? said : settings.warehouse;
     const warehouse = code && warehouses.get(code);
-    if (!warehouse) {
-      problems.push({ row, text: !code ? 'ไฟล์ไม่บอกคลัง และยังไม่ได้ตั้งคลังสำหรับไฟล์ที่ไม่ระบุ' : `ไม่พบคลัง ${code}${code === said ? ' ถ้าเป็นรหัสโรงงาน ให้จับคู่กับคลังในการตั้งค่า' : ''}` });
-      continue;
+    if (!warehouse) loose.push({ row, text: !code ? 'ไฟล์ไม่บอกคลัง และยังไม่ได้ตั้งคลังสำหรับไฟล์ที่ไม่ระบุ' : `ไม่พบคลัง ${code}${code === said ? ' ถ้าเป็นรหัสโรงงาน ให้จับคู่กับคลังในการตั้งค่า' : ''}` });
+    const key = JSON.stringify([warehouse, values.document?.toUpperCase()]);
+    let doc = documents.get(key);
+    if (!doc) {
+      doc = { row, warehouse: warehouse || '', number: values.document ?? '', rows: [], problems: [] };
+      if (warehouse && values.document) documents.set(key, doc);
     }
-    const number = values.document!;
-    const key = JSON.stringify([warehouse, number.toUpperCase()]);
-    if (!documents.has(key)) documents.set(key, { row, warehouse, number, rows: [] });
-    documents.get(key)!.rows.push({ row, values });
-  }
-  if (documents.size > MAX_DOCUMENTS) problems.push({ row: null, text: `มี ${documents.size} ใบ รับได้ไฟล์ละไม่เกิน ${MAX_DOCUMENTS} ใบ` });
-  if (problems.length > 0) throw new Refused(problems);
-
-  const tally: Tally = { created: 0, updated: 0, unchanged: 0 };
-  for (const doc of documents.values()) {
-    const first = (field: string) => doc.rows.map((r) => r.values[field]).find((v) => !blank(v)) ?? null;
-    const lines = doc.rows.map(({ values: { sku, qty, uom, lotNo } }) => ({ sku, qty, uom, lotNo }));
-    await tx.query('SAVEPOINT document');
-    try {
-      tally[kind === 'purchases'
-        // the first day anything on it is due
-        ? await syncPurchase(tx, doc.warehouse, { code: doc.number, supplier: first('supplier'), expectedDate: doc.rows.map((r) => r.values.expectedDate).filter((d) => d).sort()[0] ?? null, lines }, actor)
-        : await syncOrder(tx, doc.warehouse, { ref: doc.number, shipTo: { name: first('shipName'), address: first('shipAddress'), phone: first('shipPhone') }, lines }, actor)] += 1;
-    } catch (err) {
-      const { status, message } = explain(err);
-      if (status >= 500) throw err;
-      await tx.query('ROLLBACK TO SAVEPOINT document'); // and on, to name every document that is wrong
-      problems.push({ row: doc.row, text: message.includes(doc.number) ? message : `${doc.number}: ${message}` });
+    doc.rows.push({ row, values });
+    const problems = warehouse && values.document ? doc.problems : loose;
+    for (const check of [() => { line(values); }, () => { values.expectedDate = date(values.expectedDate, FILE_KINDS.purchases.fields.find((f) => f.id === 'expectedDate')!.name) ?? ''; }]) {
+      try { check(); } catch (err) {
+        const { status, message } = explain(err);
+        if (status >= 500) throw err;
+        problems.push({ row, text: !values.sku || message.includes(values.sku) ? message : `${values.sku}: ${message}` });
+      }
     }
   }
-  if (problems.length > 0) throw new Refused(problems);
-  return tally;
+  return { documents: [...documents.values()], loose };
 }
+
+/** Makes the document, or brings the one there up to date. Refused: undone, and why is added to its problems. */
+async function writeDocument(tx: Tx, kind: DocumentKind, doc: Document, actor: string): Promise<Synced | null> {
+  const first = (field: string) => doc.rows.map((r) => r.values[field]).find((v) => !blank(v)) ?? null;
+  const lines = doc.rows.map(({ values: { sku, qty, uom, lotNo } }) => ({ sku, qty, uom, lotNo }));
+  await tx.query('SAVEPOINT document');
+  try {
+    return kind === 'purchases'
+      // the first day anything on it is due
+      ? await syncPurchase(tx, doc.warehouse, { code: doc.number, supplier: first('supplier'), expectedDate: doc.rows.map((r) => r.values.expectedDate).filter((d) => d).sort()[0] ?? null, lines }, actor)
+      : await syncOrder(tx, doc.warehouse, { ref: doc.number, shipTo: { name: first('shipName'), address: first('shipAddress'), phone: first('shipPhone') }, lines }, actor);
+  } catch (err) {
+    const { status, message } = explain(err);
+    if (status >= 500) throw err;
+    await tx.query('ROLLBACK TO SAVEPOINT document');
+    doc.problems.push({ row: doc.row, text: message.includes(doc.number) ? message : `${doc.number}: ${message}` });
+    return null;
+  }
+}
+
+// ───────────────────────────── by hand ─────────────────────────────
+
+/** What one product or document of a file would do, or did. `rows`: where it is in the file. */
+interface Verdict { label: string; detail: string; action: 'create' | 'update' | 'same' | 'error'; rows: number[]; removed: string[]; problems: Problem[] }
+const ACTION = { created: 'create', updated: 'update', unchanged: 'same' } as const;
+
+/**
+ * Rows from a file a person exported and matched to our fields themselves. Without `save` it is all done and undone again, to say
+ * what each product or document would do. Saving is all or nothing for what is sent: the page leaves out what is wrong.
+ */
+export async function importByHand(tx: Tx, input: { kind?: unknown; rows?: unknown; decimal?: unknown; save?: unknown }, by: { actor: string; rights: string[] }): Promise<{ items: Verdict[]; loose: Problem[] }> {
+  const kind = KIND_IDS.find((k) => k === input.kind);
+  if (!kind) throw httpError(400, 'เลือกชนิดของไฟล์');
+  if (!by.rights.includes(kind)) throw httpError(403, `บัญชีนี้ไม่มีสิทธิ์ “${nameOf(kind)}” ให้ผู้ดูแลระบบเปิดให้`);
+  const save = input.save === true;
+  const { rows, problems } = readRows(input.rows, kind, input.decimal);
+  const items: Verdict[] = [];
+  let loose: Problem[] = [];
+  const badRows = (own: number[]) => problems.filter((p) => own.includes(p.row!));
+
+  await tx.query('SAVEPOINT by_hand');
+  if (kind === 'products') {
+    const wrong = new Map(problems.map((p) => [p.row, p]));
+    const sheet = rows.filter((r) => !wrong.has(r.row)).map(({ row, values }): SheetRow => ({ row, ...values }));
+    const verdicts = new Map(sheet.length === 0 ? [] : (await importProducts(tx, { rows: sheet }, by.actor)).rows.map((r) => [r.row, r]));
+    for (const { row, values } of rows) {
+      const r = verdicts.get(row);
+      items.push({ label: values.sku ?? '', detail: values.name ?? '', action: r?.action ?? 'error', rows: [row], removed: [], problems: r?.error ? [{ row, text: r.error }] : badRows([row]) });
+    }
+    if (save && items.every((i) => i.action !== 'error')) await importProducts(tx, { rows: sheet, save: true }, by.actor);
+  } else {
+    const read = await readDocuments(tx, kind, rows, { ...DEFAULT_SETTINGS, plants: {} });
+    if (read.documents.length > MAX_DOCUMENTS) throw httpError(400, `ส่งได้ครั้งละไม่เกิน ${MAX_DOCUMENTS} ใบ`);
+    const mine = new Set(read.documents.flatMap((d) => d.rows.map((r) => r.row)));
+    // a row can be named twice: what was unreadable, and what follows from it being missing
+    const once = (list: Problem[]) => list.filter((p, i) => list.findIndex((o) => o.row === p.row) === i);
+    loose = once([...problems.filter((p) => !mine.has(p.row!)), ...read.loose]);
+    for (const doc of read.documents) {
+      const own = doc.rows.map((r) => r.row);
+      doc.problems = once([...badRows(own), ...doc.problems]);
+      const done = doc.problems.length > 0 ? null : await writeDocument(tx, kind, doc, by.actor);
+      const who = doc.rows.map((r) => r.values[kind === 'purchases' ? 'supplier' : 'shipName']).find((v) => v);
+      items.push({ label: doc.number, detail: [who, `${own.length} รายการ`].filter(Boolean).join(' · '), action: done ? ACTION[done.result] : 'error', rows: own, removed: done?.removed ?? [], problems: doc.problems });
+    }
+  }
+  if (!save) await tx.query('ROLLBACK TO SAVEPOINT by_hand');
+  else if (loose.length > 0 || items.some((i) => i.action === 'error')) throw httpError(409, 'มีบางอย่างเปลี่ยนไปหลังจากตรวจ ยังไม่ได้บันทึก ตรวจใหม่อีกครั้ง');
+  return { items, loose };
+}
+
+/** What the page needs to match a file: which plant is which warehouse, as set for files. */
+export const importOptions = async (tx: Tx) => ({ plants: (await getSettings(tx)).settings.plants });
 
 // ───────────────────────────── what came, and the bell ─────────────────────────────
 
