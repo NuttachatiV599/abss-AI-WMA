@@ -150,6 +150,7 @@ export async function createCount(tx: Tx, warehouseId: string, input: { codes?: 
      SELECT $1, coalesce(max(no), 0) + 1, $2, $3 FROM cycle_counts WHERE warehouse_id = $1 RETURNING id, no`, [warehouseId, note, actor])).rows[0];
   await tx.query('INSERT INTO cycle_count_cells (count_id, location_id, abc) SELECT $1, x.id, x.abc FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, abc text)',
     [count.id, JSON.stringify(cells)]);
+  await audit(tx, 'cycle_count', count.id, 'create', null, { no: count.no, note, cells: cells.length }, actor);
   return count;
 }
 const some = (codes: string[]) => `${codes.slice(0, 5).join(', ')}${codes.length > 5 ? ` และอีก ${codes.length - 5} ช่อง` : ''}`;
@@ -228,6 +229,7 @@ export async function askRecount(tx: Tx, warehouseId: string, countId: string, l
 export async function cancelCount(tx: Tx, warehouseId: string, id: string, actor: string) {
   const count = await findOpen(tx, warehouseId, id, true);
   await finish(tx, count.id, 'cancelled', actor);
+  await audit(tx, 'cycle_count', count.id, 'cancel', null, { no: count.no }, actor);
   return { ok: true };
 }
 
@@ -262,6 +264,7 @@ export async function closeCount(tx: Tx, warehouseId: string, id: string, input:
     delta: round(l.counted - l.expected), uom: l.uom, ...readReason(reasons.get(l.id) ?? {}), countLineId: l.id,
   })), `COUNT-${count.no}`, actor);
   await finish(tx, id, 'closed', actor);
+  await audit(tx, 'cycle_count', id, 'close', null, { no: count.no, cells: cells.length, counted, adjusted: different.length }, actor);
   return { no: count.no, cells: cells.length, counted, adjusted: different.length };
 }
 

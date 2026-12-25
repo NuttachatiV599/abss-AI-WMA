@@ -1,0 +1,29 @@
+/* Who changed what. Colours come from style.css. */
+#filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 18px; }
+#filters label { display: grid; gap: 4px; flex: 0 1 160px; color: var(--muted); font-size: 13px; }
+#filters .wide { flex: 1 1 260px; }
+#filters input, #filters select, #filters button { height: 38px; } #filters input, #filters select { min-width: 0; color: var(--ink); }
+
+.day { margin: 0 0 22px; max-width: 1100px; }
+.day h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.day ol { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.event { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 2px 14px; padding: 12px 18px; }
+.event + .event { border-top: 1px solid var(--line); }
+.event time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.event .what b { font-weight: 600; } .event .about { font-family: ui-monospace, Menlo, monospace; font-weight: 600; margin-left: 6px; overflow-wrap: anywhere; }
+.event .by { color: var(--muted); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.event .items { grid-column: 2 / 4; list-style: none; margin: 4px 0 0; padding: 0; overflow-wrap: anywhere; }
+.items li { padding: 2px 0; } .items .sku { font-family: ui-monospace, Menlo, monospace; font-weight: 600; margin-right: 6px; }
+.items dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; margin: 2px 0; }
+.items dt { color: var(--muted); } .items dd { margin: 0; }
+.items del { color: var(--muted); } .items .arrow { color: var(--muted); margin: 0 6px; }
+.items button.link { font: inherit; font-size: 13px; }
+.more { text-align: center; }
+
+@media (max-width: 700px) {
+  #filters label { flex: 1 1 calc(50% - 10px); } #filters .wide { flex-basis: 100%; }
+  #filters input, #filters select, #filters button, #more { height: auto; min-height: 44px; } #filters button { flex: 1 1 100%; }
+  .event { grid-template-columns: 44px minmax(0, 1fr); padding: 12px; gap: 2px 10px; }
+  .event .by { grid-column: 2; text-align: left; } .event .items { grid-column: 1 / 3; }
+  .items dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .items dd { margin-bottom: 4px; }
+}

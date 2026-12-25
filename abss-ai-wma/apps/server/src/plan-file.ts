@@ -50,7 +50,7 @@ export async function importPlan(tx: Tx, file: PlanFile, actor: string) {
       id: crypto.randomUUID(), zoneId: pick(zoneIds, r.zone, 'โซน'), templateId: pick(templateIds, r.template, 'แบบช่อง'),
       rowNo: r.rowNo, bayStart: r.bayStart ?? 1, posXMm: r.posXMm, posYMm: r.posYMm, posZMm: r.posZMm ?? 0, rotationDeg: r.rotationDeg ?? 0,
     })),
-  });
+  }, actor);
   return { warehouse, check };
 }
 

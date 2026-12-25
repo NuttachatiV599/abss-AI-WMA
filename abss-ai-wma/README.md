@@ -171,6 +171,11 @@ What the app does today:
   สต็อกตั้งต้น reads, so it can bring the stock back. The page shows who last downloaded it and says so when nobody did today. Movements on paper are
   typed in afterwards on รับ / เบิก / โอน. Signing out removes the copies from the device. Needs https (or localhost).
 
+- **History** (`/history.html`, หัวหน้าคลัง and up): who did what, when, and what it was before, for the whole company in one list: goods in and out, documents, counts,
+  layouts, products and, for admins only, who was given or lost which role. What one press of a button wrote is one entry (a receipt into eight cells, an import of 500 products).
+  Filter by words, subject, warehouse, person and days (Thai time); the filters are in the URL; **ดาวน์โหลด Excel** takes up to about 10,000 rows. Nobody can edit or delete history through the
+  app: `awm_app` has no right to. Not in it: each save of a layout draft (its start and its publishing are), half-finished packing, corrected numbers on an open count sheet, looking, and logging in.
+
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:
   ผู้ดู `viewer` (look, search) < พนักงานคลัง `operator` (+ receive / pick / transfer) < หัวหน้าคลัง `manager`
@@ -220,6 +225,8 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
+| `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
+| `public/roles.js`, `db/tests/roles.test.ts` | What each role may do: the table on the people page, and the list every API route is tested against. A new route goes in it |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |

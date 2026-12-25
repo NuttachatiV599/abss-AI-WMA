@@ -20,6 +20,7 @@
         <h2>ผู้ใช้ของบริษัท <span id="people-company"></span></h2>
         <table id="members"></table>
         <p class="msg" id="members-msg" role="status"></p>
+        <p class="plain"><a href="/history.html?kind=people">ดูประวัติการให้และถอนสิทธิ์</a></p>
       </section>
       <section class="card">
         <h2>เพิ่มผู้ใช้ / เปลี่ยนสิทธิ์</h2>
@@ -30,8 +31,11 @@
             <label>บทบาท <select name="role"></select></label>
           </div>
           <button>บันทึก</button>
-          <p class="muted small">ผู้ดู: ดูคลังและค้นหา · พนักงานคลัง: + รับ / เบิก / โอน · หัวหน้าคลัง: + แก้ช่อง และ Template · ผู้ดูแลระบบ: + จัดการผู้ใช้</p>
         </form>
+      </section>
+      <section class="card">
+        <h2>แต่ละบทบาททำอะไรได้</h2>
+        <div class="table-scroll"><table id="rights"></table></div>
       </section>
       <section class="card" id="companies" hidden>
         <h2>บริษัททั้งหมด (ผู้ดูแลแพลตฟอร์ม)</h2>
