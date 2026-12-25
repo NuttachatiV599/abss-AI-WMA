@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AWM · KPI คลัง</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/kpi.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>KPI คลัง</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="page">
+    <form id="span" class="span">
+      <div id="presets" class="presets" role="group" aria-label="ช่วงเวลา"></div>
+      <label>ตั้งแต่ <input name="from" type="date" required></label>
+      <label>ถึง <input name="to" type="date" required></label>
+      <div class="files"><button type="button" class="ghost" id="excel" disabled>ดาวน์โหลด Excel</button><button type="button" class="ghost" id="pdf" disabled>บันทึกเป็น PDF</button></div>
+    </form>
+    <p id="msg" class="msg" role="status"></p>
+    <div id="report" class="report"></div>
+  </main>
+
+  <script type="module" src="/kpi.js"></script>
+</body>
+</html>

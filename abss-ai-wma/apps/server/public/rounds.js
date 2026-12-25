@@ -3,6 +3,7 @@
 // `url(path)` gives the API address of the open warehouse.
 
 import { api, esc, fmt } from './common.js';
+import { secondsWalked } from './walk.js';
 
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
 const zoneUrl = (url, { round, zone }) => url(`rounds/${round}/zones/${zone}`);
@@ -30,10 +31,10 @@ export const takeZone = async (url, plan) => asWalk(await post(`${zoneUrl(url, p
 export async function confirmWalk(url, plan) {
   const cells = `ตัดสต็อก ${plan.stops.length} ช่อง`;
   if (plan.order) {
-    await post(url(`orders/${plan.order.id}/pick`), { save: true, plan: plan.key });
+    await post(url(`orders/${plan.order.id}/pick`), { save: true, plan: plan.key, seconds: secondsWalked(plan) });
     return `เบิก PICK-${plan.order.no} แล้ว ${cells}`;
   }
-  const done = await refresh(post(`${zoneUrl(url, placeOf(plan))}/pick`, { plan: plan.key }));
+  const done = await refresh(post(`${zoneUrl(url, placeOf(plan))}/pick`, { plan: plan.key, seconds: secondsWalked(plan) }));
   return [`หยิบ ${titleOf(plan)} แล้ว ${cells}`, ...settledText(done)].join(' · ');
 }
 const refresh = (saving) => saving.catch((e) => { if (e.details?.key) e.details = asWalk(e.details); throw e; });
