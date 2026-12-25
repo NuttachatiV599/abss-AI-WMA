@@ -21,6 +21,8 @@ import { listWarehouses, createWarehouse, updateWarehouse } from './warehouses.t
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { getBackup, recordExport } from './backup.ts';
+import { adjustBalance } from './adjust.ts';
+import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
 import { httpError } from './errors.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
 
@@ -56,6 +58,7 @@ const PG_MESSAGE: [RegExp, string][] = [
   [/^location .* is not active \((\w+)\)/, 'ช่องนี้ไม่ได้เปิดใช้งาน ($1)'],
   [/^location (\S+) is under an opening count/, 'ช่อง $1 อยู่ในใบนับสต็อกตั้งต้น ยืนยันยอดก่อนจึงรับของเข้าได้'],
   [/opening_counts_(one_open|warehouse_id_no_key)/, 'มีคนอื่นเพิ่งเริ่มใบนับของคลังนี้ โหลดหน้าใหม่'],
+  [/cycle_count_cells_one_open/, 'มีช่องที่คนอื่นเพิ่งเปิดใบนับไป โหลดหน้าใหม่'],
   [/^unknown unit (\S+)/, 'สินค้านี้ไม่มีหน่วย $1'],
   [/layouts_one_draft/, 'มีคนอื่นเพิ่งสร้างร่างของคลังนี้ โหลดหน้าใหม่'],
   [/warehouses_tenant_id_code_key/, 'มีรหัสคลังนี้อยู่แล้วในบริษัท'],
@@ -174,13 +177,13 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     if (!loc) throw httpError(404, 'location not found');
     await fillUnknown(tx, [loc]);
     const stock = (await tx.query(
-      `SELECT i.id, p.sku, p.name, p.base_uom, i.lot_no, i.expiry_date, i.stock_status, i.qty, i.qty_reserved, i.received_at
+      `SELECT i.id, p.sku, p.name, p.base_uom, i.lot_no, i.expiry_date, i.stock_status, i.qty, i.qty_reserved, i.received_at, i.row_version AS version
          FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.location_id = $1 ORDER BY i.received_at, i.expiry_date NULLS LAST`,
       [loc.id])).rows;
     const history = (await tx.query(
-      `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.created_at,
+      `SELECT m.movement_type, p.sku, m.qty, m.uom, m.lot_no, m.ref_doc, m.created_at, a.reason, a.note,
               CASE WHEN m.to_location_id = $1 THEN 'in' ELSE 'out' END AS direction
-         FROM stock_movements m JOIN products p ON p.id = m.product_id
+         FROM stock_movements m JOIN products p ON p.id = m.product_id LEFT JOIN stock_adjustments a ON a.movement_id = m.id
         WHERE m.from_location_id = $1 OR m.to_location_id = $1 ORDER BY m.created_at DESC LIMIT 20`, [loc.id])).rows;
     const reach = (await reachCells(tx, loc.warehouse_id, [loc.id])).get(loc.id);
     return { ...loc, stock, history, edits: await cellEdits(tx, loc), inFront: reach?.inFront ?? [], noWay: reach?.noWay ?? false };
@@ -197,9 +200,10 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   // Receive, pick, transfer: everything goes through post_stock_movement().
   app.post('/api/movements', (c) => reply(c, 'operator', async (tx, me) => {
     const b = await body<{
-      warehouseId: string; type: 'receive' | 'pick' | 'transfer' | 'adjust'; sku: string; qty: number; uom: string;
+      warehouseId: string; type: 'receive' | 'pick' | 'transfer'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
+    if (!['receive', 'pick', 'transfer'].includes(b.type)) throw httpError(400, 'type ต้องเป็น receive / pick / transfer'); // an adjustment needs a reason: /adjust
     if (b.type === 'transfer') return transfer(tx, b.warehouseId, b, me.email);
     const product = (await tx.query('SELECT id, sku, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
@@ -255,6 +259,22 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.delete('/api/warehouses/:id/opening/lines/:lineId', (c) => reply(c, 'manager', (tx, me) => removeLine(tx, uuidParam(c, 'id'), uuidParam(c, 'lineId'), me.email)));
   app.post('/api/warehouses/:id/opening/confirm', (c) => reply(c, 'manager', async (tx, me) => confirmOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
   app.delete('/api/warehouses/:id/opening', (c) => reply(c, 'manager', (tx, me) => cancelOpening(tx, uuidParam(c, 'id'), me.email)));
+
+  // ───────────── cycle counts: some cells (manager) → count on the floor (operator) → close (manager) ─────────────
+  app.get('/api/warehouses/:id/counts', (c) => reply(c, 'operator', (tx) => listCounts(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/counts/suggest', (c) => reply(c, 'manager', (tx) => suggestCells(tx, uuidParam(c, 'id'), c.req.query())));
+  app.post('/api/warehouses/:id/counts', (c) => reply(c, 'manager', async (tx, me) => createCount(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'operator', (tx, me) =>
+    getCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), { withLines: atLeast(me.company!.role, 'manager') })));
+  app.delete('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'manager', (tx, me) => cancelCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), me.email)));
+  app.post('/api/warehouses/:id/counts/:countId/close', (c) => reply(c, 'manager', async (tx, me) => closeCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'operator', (tx) => openCell(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'))));
+  app.put('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'operator', async (tx, me) =>
+    countCell(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/counts/:countId/cells/:cellId/recount', (c) => reply(c, 'manager', (tx, me) =>
+    askRecount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'), me.email)));
+  // One balance set right without a count, always with a reason.
+  app.post('/api/warehouses/:id/adjust', (c) => reply(c, 'manager', async (tx, me) => adjustBalance(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── when the system is down: the warehouse as one document, and who last took it out ─────────────
   app.get('/api/warehouses/:id/backup', (c) => reply(c, 'viewer', (tx, me) =>

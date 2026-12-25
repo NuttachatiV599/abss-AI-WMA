@@ -3,6 +3,7 @@
 
 import { $, api, esc, findProduct, fmt, fullBySize } from './common.js';
 import { inFrontNote, movedEarlier } from './in-front.js';
+import { openAdjust } from './adjust-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
 import { openPage } from './shell.js';
@@ -111,8 +112,10 @@ async function showProduct(product) {
     <div class="actions need-operator"><button type="button" data-receive="${esc(product.sku)}">รับเข้า</button>${rows.length ? `<button type="button" data-pick="${esc(product.sku)}">เบิกตาม FIFO</button>` : ''}</div>`;
 }
 
+let shownCell = null;
 async function showCell(id) {
   const d = await api(`/api/locations/${id}`);
+  shownCell = d;
   const used = d.fill_share !== undefined ? Math.min(100, d.fill_share * 100) : d.capacity_qty ? Math.min(100, (d.qty_in_capacity_uom / d.capacity_qty) * 100) : 0;
   $('#tab-find').innerHTML = `
     <div class="code">${esc(d.code)}${STATUS[d.status] === '' ? '' : `<span class="chip ${esc(d.status)}">${esc(STATUS[d.status] ?? d.status)}</span>`}</div>
@@ -121,7 +124,7 @@ async function showCell(id) {
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
     ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b><small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`])}</small></div>
-      <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}</div></div>`).join('') || '<p class="muted">ว่าง</p>'}
+      <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}<br><button type="button" class="ghost need-manager" data-adjust="${s.id}">ปรับยอด</button></div></div>`).join('') || '<p class="muted">ว่าง</p>'}
     <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" class="need-manager" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
     ${editsHtml(d.edits)}`;
 }
@@ -436,7 +439,10 @@ $('.phone').addEventListener('click', (e) => {
     openTab(d.tab);
     if (d.tab === 'pick' && !walk && !jobs.pick.product) work(openList);
   } else if (d.cell || d.look) { work(async () => { await showCell(d.cell ?? d.look); openTab('find'); }); }
-  else if (d.edit) { say(); work(() => editCell(d.edit)); }
+  else if (d.adjust) {
+    say();
+    openAdjust(state.warehouse, shownCell, shownCell.stock.find((s) => s.id === d.adjust), (text) => work(async () => { await showCell(shownCell.id); say(text, true); }));
+  } else if (d.edit) { say(); work(() => editCell(d.edit)); }
   else if (d.product) { say(); if (state.tab === 'find') work(() => showProduct(product(d.product).product)); else chooseGoods(state.tab, product(d.product)); }
   else if (d.receive) { say(); jobs.receive.cell = ''; chooseGoods('receive', product(d.receive)); }
   else if (d.receiveAt) { say(); jobs.receive = { ...jobs.receive, cell: d.receiveAt, plan: null }; openTab('receive'); }

@@ -1,0 +1,47 @@
+/* Cycle counts. Colours come from style.css, .tap / .mono and the camera from phone.css. */
+.plain { margin: 0; }
+.groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.group { padding: 14px 18px; }
+.group b { font-size: 26px; line-height: 1.2; } .group .name { font-weight: 600; }
+.section-title { margin: 0; font-size: 16px; font-weight: 600; }
+.tap-list { display: grid; gap: 8px; margin-bottom: 24px; }
+.tap-list .tap { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
+.count-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.count-head h2 { margin: 0; font-size: 20px; }
+.walk { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; margin: 12px 0 24px; }
+.walk .tap { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; }
+.walk .counted { background: var(--bg); } .good { color: var(--found); } .bad { color: var(--warn); font-weight: 600; }
+.scan-next { display: flex; gap: 8px; flex-wrap: wrap; }
+.scan-next form { display: flex; gap: 8px; flex: 1 1 220px; max-width: 420px; }
+.scan-next button { min-height: 46px; } .scan-next input { min-height: 46px; font-size: 16px; }
+
+.diffs td, .diffs th, .past td, .past th { padding: 8px 12px; vertical-align: top; }
+.diffs td:not(:nth-child(2), :last-child), .diffs th { white-space: nowrap; }
+.diffs .why { display: grid; gap: 6px; min-width: 200px; }
+.diffs button { padding: 3px 10px; font-size: 13px; }
+.close-count { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin: 16px 0 24px; flex-wrap: wrap; }
+
+/* one cell, counted with a thumb */
+#cell { max-width: 620px; margin: 0 auto; }
+#cell .code { font-size: 32px; } #cell button { min-height: 46px; font-size: 16px; } #cell input, #cell select { min-height: 46px; font-size: 16px; }
+#cell .cell-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.goods-line { padding: 14px 0; border-top: 1px solid var(--line); }
+.goods-line .top { display: flex; justify-content: space-between; gap: 12px; } .goods-line small { display: block; color: var(--muted); }
+.amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 8px; }
+.amounts label { display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
+.amounts input { text-align: right; font-size: 20px !important; font-variant-numeric: tabular-nums; }
+.goods-line.again { background: #fff7e8; margin: 0 -12px; padding: 14px 12px; border-radius: 8px; }
+.look-again { padding: 10px 14px; border-radius: 8px; background: #fff7e8; color: var(--warn); margin: 12px 0; }
+.cell-actions { display: grid; gap: 8px; margin-top: 16px; }
+
+.pick-cells { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.pick-cells label { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.pick-cells input { width: 20px; height: 20px; flex: none; } .pick-cells .last { margin-left: auto; color: var(--muted); font-size: 12px; }
+textarea { font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+@media (max-width: 700px) {
+  .diffs, .diffs tbody { display: block; } .diffs thead { display: none; }
+  .diffs tr { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .diffs td { padding: 0; border: 0; text-align: left !important; } .diffs td:nth-child(1), .diffs td:nth-child(2), .diffs td:nth-child(6) { grid-column: 1 / -1; }
+  .diffs td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+  .diffs button { min-height: 44px; }
+}

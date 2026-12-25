@@ -124,6 +124,14 @@ What the app does today:
   counted, a manager confirms and the **counted** quantities are posted to the ledger as `count`, reference `OPENING-<no>`. Until then the
   cells on the sheet take no goods, and the whole sheet can be thrown away. Cells that already hold stock are refused, so a warehouse can go live zone by zone.
 
+- **Cycle counts** (`/counts.html`; หัวหน้าคลัง opens and closes, พนักงานคลัง counts): a few cells at a time while the warehouse keeps receiving and picking.
+  The system proposes the cells that are due: the products behind the first 80% of picks of the last 90 days are A (every 30 days), up to 95% B (90), the rest
+  and empty cells C (180); equally urgent cells come in random order, and cells can be typed too. The counter opens a cell by its label, sees which goods to
+  look for but not how many the system has, and is told only whether it agrees. **+ พบของอื่นในช่องนี้** adds goods the system does not know there. The manager
+  sees the differences, gives each a reason and closes the count: only then does stock change, as `adjust` with reference `COUNT-<no>`. Goods that moved after their cell was
+  counted make a difference void: that cell is counted again. A shortage names the open pick orders that may explain it. Cells nobody counted stay due.
+- **Adjusting with a reason** (หัวหน้าคลัง): **ปรับยอด** beside the goods of a cell, on the 3D and phone pages, sets one balance right. The reason shows in the cell's history.
+
 - **When the system is down** (`/backup.html`, everyone): every page keeps a copy of the open warehouse's stock on the device, at most 30 minutes old while
   the page is in use, together with the backup page itself. When the network, the server or the database fails, `public/sw.js` still opens that page
   from the copy, and an unreachable page leads to it. It finds goods, downloads the stock as Excel, and prints what is needed to work on paper: the steps, the stock by
@@ -176,6 +184,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `apps/server/src/putaway.ts`, `goods.ts` | Which cells received goods go to; reading product, quantity and unit for picks and receipts |
 | `apps/server/src/backup.ts`, `public/backup.*`, `public/backup-sheets.js`, `public/offline-copy.js`, `public/sw.js` | Working while the system is down: the copy on the device, the day's file, the paper. A new file the backup page imports goes in `FILES` (a test checks) |
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
+| `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
 | `apps/server/src/fields.ts`, `public/import-dialog.js`, `public/spreadsheet.js` | Shared by every import: reading typed fields, the file dialog, reading and writing .xlsx |
 | `wrangler.jsonc`, `scripts/build-web.sh`, `scripts/cloudflare-hyperdrive.ts`, `.github/workflows/deploy.yml` | Cloudflare deploy |
 | `Dockerfile`, `docker-compose.yml`, `scripts/start.sh` | Runs `db/migrate.sh` on start, loads pilot data into an empty database when `SEED_DEMO=1` |
@@ -212,6 +221,7 @@ npm run db:test                  # database checks + Layout Editor API, rolled b
 - **Mixed SKUs** may share a cell. Occupancy sums them in the cell's capacity unit through `product_uoms`.
 - **Inventory changes only through `post_stock_movement()`**, which writes the ledger row in the same transaction.
 - **A cell on an open opening count takes no goods** (trigger on `stock_movements`), so nothing is counted twice.
+- **An adjustment has a reason** (`stock_adjustments`, append-only) and applies to the balance the person saw or counted (`row_version`), or not at all.
 - **Pallet / LPN tracking** is a per-warehouse switch (`track_handling_units`); moving a handling unit moves what is on it.
 - **Tenants** are isolated by RLS plus composite foreign keys, so even code that bypasses RLS cannot link rows across companies.
 
@@ -259,6 +269,12 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | POST | `/api/warehouses/:id/opening/import` | `{ rows, save }`: what each row would do, or put them all on the count sheet |
 | PUT · POST · DELETE | `/api/warehouses/:id/opening/counts` · `/lines` · `/lines/:lineId` | Save counts; add goods that were found; take a line off |
 | POST | `/api/warehouses/:id/opening/confirm` | `{ revision }`: post the counted quantities as stock |
+| GET · POST | `/api/warehouses/:id/counts` | Open and closed cycle counts and how many cells are due; open one: `{ codes, note }` |
+| GET | `/api/warehouses/:id/counts/suggest?n=&zone=&abc=` | The most urgent cells |
+| GET · DELETE | `/api/warehouses/:id/counts/:countId` | One count (with quantities for a manager); cancel it |
+| GET · PUT | `/api/warehouses/:id/counts/:countId/cells/:cellId` | What to look for; `{ seen, goods: [{ balanceId, qty }], found: [{ sku, lotNo, expiryDate, qty }] }` in base units |
+| POST | `/api/warehouses/:id/counts/:countId/cells/:cellId/recount` · `/counts/:countId/close` | Send a cell back; `{ revision, reasons: [{ id, reason, note }] }`: post the differences |
+| POST | `/api/warehouses/:id/adjust` | `{ balanceId, version, qty, reason, note }`: set one balance right |
 | POST · DELETE | `/api/templates` · `/api/templates/:id` | Make a template with its own size and capacity; delete one no layout has used |
 | GET · PUT | `/api/templates` · `/api/templates/:id` | Templates; PUT regenerates placed racks at once |
 | GET | `/api/warehouses/:id/layout` | The draft (or the published layout to start from), zones, templates |
