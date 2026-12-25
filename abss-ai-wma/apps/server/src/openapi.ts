@@ -104,6 +104,7 @@ const SCHEMAS = {
   Product: obj({
     sku: str('', 'SKU1'), name: str('จำเป็นเมื่อเพิ่มใหม่'), category: orNull(str('หมวด')), baseUom: str('หน่วยนับหลัก จำเป็นเมื่อเพิ่มใหม่', 'PCS'), barcode: orNull(str('ของหน่วยนับหลัก')),
     widthMm: orNull(num('กว้าง (มม.)')), depthMm: orNull(num('ลึก (มม.)')), heightMm: orNull(num('สูง (มม.)')), weightKg: orNull(num('น้ำหนัก (กก.)')), maxStackLayers: orNull(num('ซ้อนได้กี่ชั้น')),
+    minStock: orNull(num('สต็อกขั้นต่ำ เป็นหน่วยนับหลัก รวมทุกคลัง เหลือต่ำกว่านี้แล้วแจ้งเตือน')),
     lotControl: flag('ต้องใส่ Lot ตอนรับ'), expiryControl: flag('ต้องใส่วันหมดอายุตอนรับ'),
     packs: list(obj({ uom: str('', 'CASE'), factor: num('เท่ากับกี่หน่วยนับหลัก', 12), barcode: orNull(str('')) }), 'หน่วยแพ็ก'),
   }, ['sku']),

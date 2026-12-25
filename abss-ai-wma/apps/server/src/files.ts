@@ -232,13 +232,9 @@ export async function listUnseen(tx: Tx, userId: string) {
   return { count: rows[0]?.total ?? 0, items: rows.map(({ total: _, ...item }) => item) };
 }
 
-/** `ids`: what the person looked at. Answers with what is left. */
-export async function markSeen(tx: Tx, input: { ids?: unknown }, userId: string) {
-  const { ids } = input;
-  if (!Array.isArray(ids) || ids.length > FILES_SHOWN || !ids.every((id) => typeof id === 'string')) throw httpError(400, 'ใส่ ids');
+export async function markSeen(tx: Tx, ids: string[], userId: string) {
   await tx.query(
     `INSERT INTO file_views (receipt_id, user_id) SELECT id, $2 FROM file_receipts WHERE id = ANY($1::uuid[]) AND status = 'rejected' ON CONFLICT DO NOTHING`, [ids, userId]);
-  return listUnseen(tx, userId);
 }
 
 // ───────────────────────────── what a file must look like ─────────────────────────────

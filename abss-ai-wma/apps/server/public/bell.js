@@ -1,16 +1,17 @@
-// The bell in the top bar of every page: files that were refused and that this person has not looked at yet.
-// Opening one (files.js) takes it off; the red number is what is left.
+// The bell in the top bar of every page: refused files and stock alerts that this person has not looked at yet.
+// Opening one takes it off; the red number is what is left.
 
+import { KIND_TH, SEVERE, linkOf, placeOf, reasonOf, subjectOf } from './alert-text.js';
 import { $, api, esc, fmt } from './common.js';
 
 const BELL = '<path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5M10 19.5a2.2 2.2 0 0 0 4 0"/>';
 const EVERY = 2 * 60_000;
 const AWAY = 10 * 60_000;
-let shown = { count: 0, items: [] };
+let shown = { count: 0, files: [], alerts: [] };
 
 /** Its place in the bar, before anyone is signed in. */
 export function drawBell() {
-  $('.bar').insertAdjacentHTML('beforeend', `<div class="bell" data-need="files">
+  $('.bar').insertAdjacentHTML('beforeend', `<div class="bell" data-need="files alerts">
     <button type="button" class="icon-button" aria-haspopup="true" aria-expanded="false" aria-controls="alerts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${BELL}</svg><span class="count" hidden></span></button>
     <div class="alerts" id="alerts" hidden></div></div>`);
   name();
@@ -24,11 +25,14 @@ export function startBell(beforeLeave) {
   document.addEventListener('click', (e) => { if (!e.composedPath().includes($('.bell'))) open(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { open(false); button.focus(); } });
   list.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-all]')) return void markSeen(shown.items.map((i) => i.id)).catch(() => {});
+    if (e.target.closest('[data-all]')) return void markSeen({ files: shown.files.map((f) => f.id), alerts: shown.alerts.map((a) => a.id) }).catch(() => {});
     const a = e.target.closest('a');
-    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!a) return;
+    const seen = a.dataset.alert && markSeen({ alerts: [a.dataset.alert] }).catch(() => {}); // a file is seen once its problems are open
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
     try { await beforeLeave(); } catch { return; } // the page says why
+    await seen;
     location.href = a.href;
   });
 
@@ -49,8 +53,9 @@ export function startBell(beforeLeave) {
 export async function refresh() {
   try { show(await api('/api/notifications')); } catch { /* the page itself says when the system is down */ }
 }
-export async function markSeen(ids) {
-  show(await api('/api/notifications/seen', { method: 'POST', body: JSON.stringify({ ids }) }));
+/** `seen`: ids of `files`, of `alerts`, or both. */
+export async function markSeen(seen) {
+  show(await api('/api/notifications/seen', { method: 'POST', body: JSON.stringify(seen) }));
 }
 
 function show(answer) {
@@ -68,11 +73,15 @@ function name() {
 }
 
 const when = (t) => new Date(t).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+const fileItem = (f) => `<li><a href="/files.html?file=${f.id}"><b>${esc(f.name)}</b>
+  <span class="why bad">ไม่รับไฟล์ ${f.problem.row ? `แถว ${f.problem.row}: ` : ''}${esc(f.problem.text)}${f.problemCount > 1 ? ` และอีก ${fmt(f.problemCount - 1)} จุด` : ''}</span>
+  <span class="muted small">${when(f.receivedAt)}</span></a></li>`;
+const alertItem = (a) => `<li><a href="${esc(linkOf(a))}" data-alert="${esc(a.id)}"><b>${esc(subjectOf(a))}${a.name ? ` <span class="of-product">${esc(a.name)}</span>` : ''}</b>
+  <span class="why ${SEVERE.has(a.kind) ? 'bad' : ''}">${KIND_TH[a.kind]} · ${esc(reasonOf(a))}</span>
+  <span class="muted small">${esc(placeOf(a))}</span></a></li>`;
 function draw() {
-  const { count, items } = shown;
-  $('#alerts').innerHTML = `<header><h2>ไฟล์ที่ไม่รับ${count ? ` ${fmt(count)} รายการ` : ''}</h2>${count ? '<button type="button" data-all>ดูแล้วทั้งหมด</button>' : ''}</header>
-    ${count ? `<ul>${items.map((i) => `<li><a href="/files.html?file=${i.id}"><b>${esc(i.name)}</b>
-      <span class="why">${i.problem.row ? `แถว ${i.problem.row}: ` : ''}${esc(i.problem.text)}${i.problemCount > 1 ? ` และอีก ${fmt(i.problemCount - 1)} จุด` : ''}</span>
-      <span class="muted small">${when(i.receivedAt)}</span></a></li>`).join('')}</ul>` : '<p class="nothing">ไม่มีรายการที่ยังไม่ได้ดู</p>'}
-    <footer><a href="/files.html">ดูไฟล์ทั้งหมด</a></footer>`;
+  const { count, files, alerts } = shown;
+  $('#alerts').innerHTML = `<header><h2>การแจ้งเตือน${count ? ` ${fmt(count)} รายการ` : ''}</h2>${count ? '<button type="button" data-all>ดูแล้วทั้งหมด</button>' : ''}</header>
+    ${count ? `<ul>${files.map(fileItem).join('')}${alerts.map(alertItem).join('')}</ul>` : '<p class="nothing">ไม่มีรายการที่ยังไม่ได้ดู</p>'}
+    <footer><a href="/alerts.html" data-need="alerts">แจ้งเตือนสต็อกทั้งหมด</a><a href="/files.html" data-need="files">ไฟล์ทั้งหมด</a></footer>`;
 }

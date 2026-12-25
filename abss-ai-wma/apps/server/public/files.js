@@ -44,7 +44,7 @@ async function openFile(id) {
     <div class="dialog-actions"><button type="button" data-close>ปิด</button></div>`);
   dialog.addEventListener('close', () => { if (new URLSearchParams(location.search).has('file')) history.replaceState(null, '', location.pathname); });
   if (file.status === 'rejected' && !file.seen) {
-    await markSeen([file.id]);
+    await markSeen({ files: [file.id] });
     const row = files.find((f) => f.id === file.id);
     if (row) { row.seen = true; drawFiles(); }
   }
