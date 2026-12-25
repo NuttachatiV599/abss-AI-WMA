@@ -193,6 +193,10 @@ What the app does today:
   (an admin changes that; it starts from SAP's field names), or **all of it is refused**, with the row and reason of each problem. Taken in, it makes documents or brings open ones up to date; notes, QC and whatever else
   people added stay. The same file twice does nothing. Material numbers lose SAP's padding zeros, plants (`WERKS`) are matched to warehouses, and SAP's item numbers are allowed but not kept.
   At most 2 MB, 5,000 rows and 200 documents a file. The file itself is not stored: it ends up in `AWM-done` or `AWM-error` in its own folder.
+- **SAP files by hand** ("นำเข้าจาก SAP" on สินค้า, ใบสั่งซื้อ and ใบเบิก; `public/sap-import.js`, `public/sap-columns.js`, `importByHand` in `src/files.ts`): for people who export a list from SAP GUI or Fiori themselves; no key, program or
+  setting needed, only the right for that kind. The browser reads .xlsx, .csv, .txt and the text SAP GUI names .xls, guesses the columns from ECC and S/4HANA headings (the person corrects them, and the choice is remembered in that
+  browser), and asks which warehouse each plant is. The server then says what every product or document would do, by doing it and rolling back. What is wrong stays out and the rest can go in; an update that would take goods off a
+  document has to be ticked. Totals, items deleted in SAP and zero quantities are skipped and counted. The headings are from general knowledge, not yet checked against a customer's file.
 - **The bell** (`public/bell.js`, top right on every page): refused files this person has not looked at, with the number in red. Opening one takes it off for them, not for others; one that is sent again and
   taken in leaves by itself. It asks every 2 minutes, only while someone is using the page, so that an open screen does not keep the database awake.
 

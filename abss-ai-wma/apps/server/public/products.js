@@ -2,6 +2,7 @@
 
 import { $, api, esc, fmt } from './common.js';
 import { openImport } from './product-import.js';
+import { openSapImport } from './sap-import.js';
 import { openPage } from './shell.js';
 
 const SHOWN = 200; // rows drawn at once; the filter finds the rest
@@ -150,6 +151,7 @@ $('#list').addEventListener('click', (e) => {
 });
 $('#add').addEventListener('click', () => openProduct());
 $('#import').addEventListener('click', () => openImport(reload));
+$('#import-sap').addEventListener('click', () => openSapImport({ kind: 'products', done: reload }));
 
 if (await openPage('products')) {
   reload().catch((e) => { $('#msg').className = 'msg err'; $('#msg').textContent = `โหลดสินค้าไม่ได้: ${e.message}`; });
