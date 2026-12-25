@@ -27,6 +27,7 @@ const NAV = [
     { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', need: 'count count_manage', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
     { id: 'counts', href: '/counts.html', label: 'นับสต็อก', need: 'count count_manage', icon: '<path d="M20 11.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path d="M8 9h8M8 13h4"/><circle cx="17" cy="17" r="3.2"/><path d="m19.4 19.4 2.1 2.1"/>' },
     { id: 'rfid', href: '/rfid.html', label: 'ตรวจด้วย RFID', need: 'rfid', icon: '<circle cx="12" cy="13" r="1.8"/><path d="M8.4 9.4a5 5 0 0 0 0 7.2M15.6 9.4a5 5 0 0 1 0 7.2M5.5 6.5a9 9 0 0 0 0 13M18.5 6.5a9 9 0 0 1 0 13"/>' },
+    { id: 'alerts', href: '/alerts.html', label: 'แจ้งเตือนสต็อก', need: 'alerts', icon: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.2v.2"/>' },
     { id: 'backup', href: '/backup.html', label: 'แผนสำรอง', icon: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6z"/><path d="M12 8v4.5M12 15.8v.2"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
@@ -66,7 +67,7 @@ export async function openPage(id, { beforeLeave = async () => {}, onUnreachable
     if (need && !can(...need)) return gate('เปิดหน้านี้ไม่ได้', `บัญชีนี้ไม่มีสิทธิ์ ${need.map((n) => `“${nameOf(n)}”`).join(' หรือ ')} ให้ผู้ดูแลระบบเปิดให้`, me), null;
     const warehouses = await api('/api/warehouses');
     const warehouse = chooseWarehouse(warehouses, me);
-    if (can('files')) startBell(beforeLeave);
+    if (can('files', 'alerts')) startBell(beforeLeave);
     if (warehouse) for (const a of document.querySelectorAll('#side a[href^="/"]')) a.search = `?warehouse=${warehouse.id}`;
     if ($('#warehouse')) showSwitcher({ warehouses, current: warehouse, beforeLeave });
     keepCopies(me, warehouse);

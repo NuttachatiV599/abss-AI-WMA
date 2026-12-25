@@ -15,6 +15,7 @@ const COLUMNS = {
   heightMm: ['สูง', 'ความสูง', 'height'],
   weightKg: ['น้ำหนัก', 'หนัก', 'weight'],
   maxStackLayers: ['ซ้อนได้ไม่เกิน', 'ซ้อนได้', 'ซ้อนได้กี่ชั้น', 'maxstacklayers', 'stacklayers'],
+  minStock: ['สต็อกขั้นต่ำ', 'ขั้นต่ำ', 'จุดสั่งซื้อ', 'minstock', 'min', 'reorderpoint'],
   lotControl: ['คุมlot', 'lotcontrol'],
   expiryControl: ['คุมวันหมดอายุ', 'expirycontrol'],
 };

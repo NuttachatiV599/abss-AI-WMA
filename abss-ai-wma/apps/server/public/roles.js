@@ -16,6 +16,7 @@ const ORDER_ERROR = `PUT ${W}/orders/:orderId/error`;
 const READ_PURCHASES = [`GET ${W}/purchases`, `GET ${W}/purchases/:orderId`];
 const READ_SHIPPING = [`GET ${W}/shipping`, `GET ${W}/shipments/:shipmentId`, 'GET /api/carriers'];
 const SAP = ['GET /api/import/sap', 'POST /api/import/sap'];
+const BELL = ['GET /api/notifications', 'POST /api/notifications/seen'];
 const READ_COUNTS = [`GET ${W}/counts`, `GET ${W}/counts/:countId`, `GET ${W}/opening`];
 
 export const RIGHTS = [
@@ -48,7 +49,8 @@ export const RIGHTS = [
   { group: 'งานหัวหน้า', id: 'ship_manage', role: 'manager', name: 'คุมงานจัดส่ง', what: 'ยกเลิกเที่ยวส่ง และแก้รายชื่อขนส่ง', api: [
     ...READ_SHIPPING, `DELETE ${W}/shipments/:shipmentId`, 'POST /api/carriers', 'PUT /api/carriers/:id'] },
   { group: 'งานหัวหน้า', id: 'kpi', role: 'manager', name: 'ดู Dashboard', what: 'ความแม่นยำ ความเร็วหยิบ และการใช้พื้นที่ ดาวน์โหลดเป็น Excel และ PDF', api: [`GET ${W}/kpi`] },
-  { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ และนำเข้าจาก Excel', api: ['POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import', ...SAP] },
+  { group: 'งานหัวหน้า', id: 'alerts', role: 'manager', name: 'ดูแจ้งเตือนสต็อก', what: 'กระดิ่งแจ้งของต่ำกว่าขั้นต่ำ ใกล้หมดอายุ และช่องที่น้ำหนักเกิน', api: ['GET /api/alerts', ...BELL] },
+  { group: 'ตั้งค่าและตรวจสอบ', id: 'products', role: 'manager', name: 'แก้ข้อมูลสินค้า', what: 'เพิ่ม แก้ ลบ นำเข้าจาก Excel และตั้งค่าแจ้งเตือนสต็อก', api: ['PUT /api/alert-settings', 'POST /api/products', 'PUT /api/products/:id', 'DELETE /api/products/:id', 'POST /api/products/import', ...SAP] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'layout', role: 'manager', name: 'แก้คลังและผัง', what: 'คลัง ไซต์ ผัง 2D แบบช่อง ขนาดช่อง และปิดช่อง', api: [
     'POST /api/warehouses', 'POST /api/warehouses/import', `PUT ${W}`, 'PUT /api/sites/:id', 'DELETE /api/sites/:id',
     'POST /api/templates', 'PUT /api/templates/:id', 'DELETE /api/templates/:id', `GET ${W}/layout`, `PUT ${W}/layout/draft`,
@@ -56,7 +58,7 @@ export const RIGHTS = [
     'PATCH /api/locations/:id', 'POST /api/locations/:id/split', 'POST /api/locations/:id/restore', 'POST /api/locations/merge'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'history', role: 'manager', name: 'ดูประวัติการแก้ไข', what: 'ใครทำอะไร เมื่อไร และดาวน์โหลดเป็น Excel', api: ['GET /api/history', 'GET /api/history/event'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'files', role: 'manager', name: 'ดูไฟล์ที่ส่งเข้ามา', what: 'กระดิ่งแจ้งเตือนไฟล์ที่ไม่รับ และส่งไฟล์เอง', api: [
-    'GET /api/files', 'POST /api/files', 'GET /api/files/:id', 'GET /api/notifications', 'POST /api/notifications/seen', 'GET /api/file-settings'] },
+    'GET /api/files', 'POST /api/files', 'GET /api/files/:id', ...BELL, 'GET /api/file-settings'] },
   { group: 'ตั้งค่าและตรวจสอบ', id: 'people', role: 'admin', locked: true, name: 'จัดการผู้ใช้และสิทธิ์', what: 'รวมถึงคีย์ของระบบภายนอกและรูปแบบไฟล์ เฉพาะผู้ดูแลระบบ', api: [
     'GET /api/members', 'PUT /api/members', 'DELETE /api/members/:userId', 'GET /api/keys', 'POST /api/keys', 'DELETE /api/keys/:id', 'GET /api/file-settings', 'PUT /api/file-settings'] },
 ];

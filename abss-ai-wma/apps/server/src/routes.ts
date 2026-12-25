@@ -29,12 +29,14 @@ import { listProducts, createProduct, updateProduct, deleteProduct, importProduc
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { getEvent, listHistory } from './history.ts';
 import { getKpi } from './kpi.ts';
+import { listAlerts, saveAlertSettings } from './alerts.ts';
+import { markBell, readBell } from './bell.ts';
 import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
 import { deleteReader, getRfid, getRound, listTags, registerTags, removeTags, saveReader } from './rfid.ts';
 import { explain, httpError } from './errors.ts';
-import { listFiles, getFile, getSettings, importByHand, importOptions, listUnseen, markSeen, receiveFile, saveSettings } from './files.ts';
+import { listFiles, getFile, getSettings, importByHand, importOptions, receiveFile, saveSettings } from './files.ts';
 import { createKey, listKeys, revokeKey } from './keys.ts';
 import { addPublicApi, fileOf } from './public-api.ts';
 import { LOGOUT_PATH, type Identify } from './identity.ts';
@@ -457,18 +459,22 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   app.delete('/api/keys/:id', (c) => reply(c, 'people', (tx, me) => revokeKey(tx, uuidParam(c, 'id'), me.email)));
   addPublicApi(app, connectFor, withinLimit);
 
-  // ───────────── files an ERP drops in a folder: what came, what was refused (the bell), and what they must look like (admin) ─────────────
+  // ───────────── files an ERP drops in a folder: what came, what was refused, and what they must look like (admin) ─────────────
   app.get('/api/files', (c) => reply(c, 'files', (tx, me) => listFiles(tx, me.userId!)));
   // The same as the program at the customer's side does, by hand.
   app.post('/api/files', (c) => reply(c, 'files', async (tx, me) => receiveFile(tx, await fileOf(c), { actor: me.email, rights: me.company!.rights })));
   app.get('/api/files/:id', (c) => reply(c, 'files', (tx, me) => getFile(tx, uuidParam(c, 'id'), me.userId!)));
-  app.get('/api/notifications', (c) => reply(c, 'files', (tx, me) => listUnseen(tx, me.userId!)));
-  app.post('/api/notifications/seen', (c) => reply(c, 'files', async (tx, me) => markSeen(tx, await body(c), me.userId!)));
   // By hand, for people who export from SAP themselves: which plant is which warehouse; then twice, a look and save = true.
   app.get('/api/import/sap', (c) => reply(c, 'products purchases orders', importOptions));
   app.post('/api/import/sap', (c) => reply(c, 'products purchases orders', async (tx, me) => importByHand(tx, await body(c), { actor: me.email, rights: me.company!.rights })));
   app.get('/api/file-settings', (c) => reply(c, 'files people', getSettings));
   app.put('/api/file-settings', (c) => reply(c, 'people', async (tx, me) => saveSettings(tx, await body(c), me.email)));
+
+  // ───────────── the bell: refused files, and what is wrong with the stock ─────────────
+  app.get('/api/notifications', (c) => reply(c, 'files alerts', readBell));
+  app.post('/api/notifications/seen', (c) => reply(c, 'files alerts', async (tx, me) => markBell(tx, await body(c), me)));
+  app.get('/api/alerts', (c) => reply(c, 'alerts', (tx, me) => listAlerts(tx, me.userId!)));
+  app.put('/api/alert-settings', (c) => reply(c, 'products', async (tx, me) => saveAlertSettings(tx, await body(c), me.email)));
 
   // ───────────── companies (platform admin) ─────────────
   const platformAdmin = async (c: Context, work: (tx: Tx, login: Login) => Promise<unknown>) => {

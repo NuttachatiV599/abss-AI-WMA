@@ -21,7 +21,8 @@ export const EVENT_TH = {
   'rack_template.create': 'เพิ่มแบบช่อง', 'rack_template.edit': 'แก้แบบช่อง', 'rack_template.delete': 'ลบแบบช่อง',
   'warehouse.create': 'เพิ่มคลัง', 'warehouse.edit': 'แก้คลัง', 'warehouse.export_stock': 'ดาวน์โหลดสต็อกสำรอง', 'site.create': 'เพิ่มไซต์', 'site.edit': 'แก้ไซต์', 'site.delete': 'ลบไซต์',
   'rfid_reader.create': 'เพิ่มเครื่องอ่าน RFID', 'rfid_reader.edit': 'แก้เครื่องอ่าน RFID', 'rfid_reader.delete': 'ลบเครื่องอ่าน RFID',
-  'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'carrier.create': 'เพิ่มขนส่ง', 'rfid_tag.register': 'ลงทะเบียนแท็ก RFID', 'rfid_tag.remove': 'ลบแท็ก RFID', 'carrier.edit': 'แก้ขนส่ง',
+  'rfid_tag.register': 'ลงทะเบียนแท็ก RFID', 'rfid_tag.remove': 'ลบแท็ก RFID',
+  'product.create': 'เพิ่มสินค้า', 'product.edit': 'แก้สินค้า', 'product.delete': 'ลบสินค้า', 'alert_settings.edit': 'ตั้งค่าแจ้งเตือนสต็อก', 'carrier.create': 'เพิ่มขนส่ง', 'carrier.edit': 'แก้ขนส่ง',
   'membership.set': 'ให้สิทธิ์ผู้ใช้', 'membership.remove': 'ถอนผู้ใช้ออก', 'company.create': 'สร้างบริษัท',
   'api_key.create': 'สร้างคีย์ API', 'api_key.revoke': 'ยกเลิกคีย์ API', 'file_settings.edit': 'แก้รูปแบบไฟล์ที่รับ',
 };
@@ -41,7 +42,7 @@ const FIELDS = {
   code: ['รหัส'], sku: ['SKU'], name: ['ชื่อ'], email: ['อีเมล'], role: ['บทบาท', (v) => ROLE_TH[v] ?? v], allow: ['ให้เพิ่มจากบทบาท', rights], deny: ['ตัดออกจากบทบาท', rights], rights: ['สิทธิ์', rights], displayName: ['ชื่อที่แสดง'], adminEmail: ['ผู้ดูแลคนแรก'],
   category: ['หมวด'], baseUom: ['หน่วยหลัก'], barcode: ['บาร์โค้ด'], packs: ['หน่วยแพ็ก', packs], weightKg: ['น้ำหนัก', (v) => `${fmt(v)} กก.`],
   widthMm: ['กว้าง', mm], depthMm: ['ลึก', mm], heightMm: ['สูง', mm], width_mm: ['กว้าง', mm], length_mm: ['ยาว', mm], height_mm: ['สูง', mm],
-  lotControl: ['คุม Lot', yes], expiryControl: ['คุมวันหมดอายุ', yes], maxStackLayers: ['ซ้อนได้', (v) => `${fmt(v)} ชั้น`],
+  lotControl: ['คุม Lot', yes], expiryControl: ['คุมวันหมดอายุ', yes], maxStackLayers: ['ซ้อนได้', (v) => `${fmt(v)} ชั้น`], minStock: ['สต็อกขั้นต่ำ', fmt], expiryDays: ['เตือนก่อนหมดอายุ', (v) => `${fmt(v)} วัน`],
   capacityQty: ['ความจุ', fmt], capacityUom: ['หน่วยความจุ'], maxWeightKg: ['รับน้ำหนัก', (v) => `${fmt(v)} กก.`], status: ['สถานะ', (v) => STATUS_TH[v] ?? v],
   bayWidthsMm: ['ความกว้างช่อง (มม.)', list], levelHeightsMm: ['ความสูงชั้น (มม.)', list], rows: ['จำนวนแถว', fmt], rowGapMm: ['ระยะระหว่างแถว', mm], positionsPerCell: ['ตำแหน่งต่อช่อง', fmt],
   zone_type: ['ประเภทโซน', (v) => ZONE_TH[v] ?? v], site_name: ['ไซต์'], address: ['ที่อยู่'], phone: ['โทร'], trackingUrl: ['ลิงก์ติดตาม'], active: ['ใช้งาน', yes],

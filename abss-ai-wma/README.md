@@ -212,8 +212,12 @@ What the app does today:
   setting needed, only the right for that kind. The browser reads .xlsx, .csv, .txt and the text SAP GUI names .xls, guesses the columns from ECC and S/4HANA headings (the person corrects them, and the choice is remembered in that
   browser), and asks which warehouse each plant is. The server then says what every product or document would do, by doing it and rolling back. What is wrong stays out and the rest can go in; an update that would take goods off a
   document has to be ticked. Totals, items deleted in SAP and zero quantities are skipped and counted. The headings are from general knowledge, not yet checked against a customer's file.
-- **The bell** (`public/bell.js`, top right on every page): refused files this person has not looked at, with the number in red. Opening one takes it off for them, not for others; one that is sent again and
-  taken in leaves by itself. It asks every 2 minutes, only while someone is using the page, so that an open screen does not keep the database awake.
+- **Stock alerts** (`/alerts.html`, `src/alerts.ts`; หัวหน้าคลัง and up by default): goods below their **สต็อกขั้นต่ำ** (set per product, in the form or the Excel file, for all warehouses together; only what
+  can be picked counts: good, in an open cell, not expired), Lots that expire within 30 days (one number for the company, changed on the page) or already have, and cells that carry more than their weight limit.
+  Nothing is stored and no job runs: each question is answered from the stock as it is, so an alert is gone when its cause is. The page lists all of them, seen or not, leads to the product or the cells, and says what
+  it cannot watch because a minimum or a weight is missing.
+- **The bell** (`public/bell.js`, `src/bell.ts`, top right on every page): refused files and stock alerts this person has not looked at, with the number in red. Opening one takes it off for them, not for others; one whose
+  cause is gone leaves by itself, and rings again if it comes back or gets worse (low → out, expiring → expired). It asks every 2 minutes, only while someone is using the page, so that an open screen does not keep the database awake.
 
 - **Login with company roles**: Cloudflare Access signs people in; the API verifies the Access JWT on every
   request, finds the email's company and role, and runs the request as that company (RLS). Roles:

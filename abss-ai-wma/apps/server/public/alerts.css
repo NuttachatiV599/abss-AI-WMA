@@ -1,0 +1,14 @@
+/* Stock alerts. Colours come from style.css. */
+#watch { max-width: 1180px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.kinds button { padding: 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); } .kinds button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
+.table-wrap th, .table-wrap td { padding: 9px 12px; vertical-align: top; } .table-wrap tr:last-child td { border-bottom: 0; }
+.table-wrap td { overflow-wrap: anywhere; } .table-wrap td a { color: var(--accent); font-weight: 600; }
+tr.unseen td:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #d92d20; vertical-align: 1px; }
+td .chip { margin-left: 0; vertical-align: 0; white-space: nowrap; background: #fdf1dc; color: var(--warn); } td .chip.bad { background: #fbe9e7; color: var(--danger); }
+.settings { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; } .settings input { width: 90px; margin: 0 4px; }
+.blind { margin: 12px 0 0; padding-left: 18px; } .blind a { color: var(--accent); }
+@media (max-width: 700px) {
+  .table-wrap thead { display: none; } .table-wrap tr { display: grid; padding: 10px 12px; border-bottom: 1px solid var(--line); } .table-wrap td { padding: 2px 0; border: 0; }
+  .kinds button, .settings button, .page-actions button { min-height: 44px; }
+}
