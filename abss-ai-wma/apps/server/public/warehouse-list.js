@@ -15,8 +15,8 @@ const card = (w) => `
     <p class="muted">สูง ${fmt(w.height_mm / 1000)} ม.</p>
     <div class="actions">
       <a class="button" href="${pageUrl('/', w)}">ดู 3D</a>
-      <a class="button ghost need-manager" href="${pageUrl('/layout.html', w)}">วางผัง 2D</a>
-      <button type="button" class="need-manager" data-edit="${w.id}">แก้ไข</button>
+      <a class="button ghost" data-need="layout" href="${pageUrl('/layout.html', w)}">วางผัง 2D</a>
+      <button type="button" data-need="layout" data-edit="${w.id}">แก้ไข</button>
     </div>
   </article>`;
 
@@ -24,7 +24,7 @@ const siteSection = (s, list) => `
   <section class="site">
     <header>
       <div><h2>${esc(s.name)}</h2><p class="muted">${[`${fmt(list.length)} คลัง`, s.address].filter(Boolean).map(esc).join(' · ')}</p></div>
-      <div class="actions need-manager">
+      <div class="actions" data-need="layout">
         <button type="button" data-edit-site="${s.id}">แก้ไขไซต์</button>
         <button type="button" data-add-to="${s.id}">+ เพิ่มคลังในไซต์นี้</button>
       </div>
@@ -40,7 +40,7 @@ function draw() {
   else {
     const inSite = new Map(bySite(warehouses));
     $('#warehouses').innerHTML = sites.map((s) => siteSection(s, inSite.get(s.name) ?? [])).join('')
-      + (alone.length ? `<section class="site"><header><div><h2>ไม่ระบุไซต์</h2><p class="muted need-manager">กดแก้ไขที่คลังเพื่อเลือกไซต์</p></div></header>${cards}</section>` : '');
+      + (alone.length ? `<section class="site"><header><div><h2>ไม่ระบุไซต์</h2><p class="muted" data-need="layout">กดแก้ไขที่คลังเพื่อเลือกไซต์</p></div></header>${cards}</section>` : '');
   }
 }
 

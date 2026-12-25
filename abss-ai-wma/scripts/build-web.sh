@@ -9,6 +9,7 @@ out=dist/web
 rm -rf "$out"
 mkdir -p "$out/vendor/three/build" "$out/vendor/three/examples/jsm/controls" "$out/vendor/zxing/es/reader" "$out/vendor/zxing/reader" "$out/vendor/zxing/es/writer" "$out/vendor/zxing/writer"
 cp -R apps/server/public/. "$out/"
+rm "$out"/*.d.ts
 cp node_modules/three/build/three.module.js "$out/vendor/three/build/"
 cp node_modules/three/examples/jsm/controls/OrbitControls.js "$out/vendor/three/examples/jsm/controls/"
 cp node_modules/zxing-wasm/dist/es/share.js "$out/vendor/zxing/es/"

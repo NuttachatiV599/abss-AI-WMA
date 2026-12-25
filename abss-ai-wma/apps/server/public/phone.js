@@ -7,7 +7,7 @@ import { openAdjust } from './adjust-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { scanCode } from './scanner.js';
 import { askMissing, confirmWalk, loadWalk, ordersOf, pickerNote, takeZone, targetInUrl, titleOf, walkSearch, zoneButtons } from './rounds.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 import { checkScan, forgetTicks, pickAmount, restoreTicks, saveTicks } from './walk.js';
 import { pageUrl, sameSite } from './warehouses.js';
 
@@ -113,7 +113,7 @@ async function showProduct(product) {
     <p>${rows.length ? `<b>${fmt(total)} ${esc(product.base_uom)}</b> ใน ${new Set(rows.map((r) => r.code)).size} ช่อง` : 'ไม่มีสต็อกในคลังนี้'}${elsewhere.length ? ` · คลังอื่นในไซต์อีก ${fmt(elsewhere.reduce((sum, w) => sum + w.qty, 0))} ${esc(product.base_uom)}` : ''}</p>
     <div class="taps">${rows.map(cellTap).join('')}</div>
     ${elsewhere.length ? `<h3>คลังอื่นในไซต์</h3><div class="taps">${elsewhere.map((w) => `<a class="tap" href="${pageUrl('/phone.html', w)}&q=${sku}"><span><b class="mono">${esc(w.code)}</b><small>${esc(w.name)}</small></span><span class="num">${fmt(w.qty)} ${esc(w.uom)}</span></a>`).join('')}</div>` : ''}
-    <div class="actions need-operator"><button type="button" data-receive="${esc(product.sku)}">รับเข้า</button>${rows.length ? `<button type="button" data-pick="${esc(product.sku)}">เบิกตาม FIFO</button>` : ''}</div>`;
+    <div class="actions"><button type="button" data-need="receive" data-receive="${esc(product.sku)}">รับเข้า</button>${rows.length ? `<button type="button" data-need="pick" data-pick="${esc(product.sku)}">เบิกตาม FIFO</button>` : ''}</div>`;
 }
 
 let shownCell = null;
@@ -128,8 +128,8 @@ async function showCell(id) {
     ${inFrontNote(d)}
     <h3>สินค้าในช่อง</h3>
     ${d.stock.map((s) => `<div class="take"><div><b class="mono">${esc(s.sku)}</b>${conditionChip(s.stock_status)}<small>${esc(s.name)}</small><small>${about([s.lot_no && `Lot ${s.lot_no}`, s.expiry_date && `หมดอายุ ${s.expiry_date}`, s.qty_reserved > 0 && `จองให้รอบหยิบ ${fmt(s.qty_reserved)}`])}</small></div>
-      <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost need-operator" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}<br><button type="button" class="ghost need-manager" data-adjust="${s.id}">ปรับยอด</button></div></div>`).join('') || '<p class="muted">ว่าง</p>'}
-    <div class="actions">${d.status === 'active' ? `<button type="button" class="need-operator" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" class="need-manager" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
+      <div class="num">${fmt(s.qty)} ${esc(s.base_uom)}${s.stock_status === 'good' && d.status === 'active' ? `<br><button type="button" class="ghost" data-need="pick" data-pick="${esc(s.sku)}" data-lot="${esc(s.lot_no)}" data-from="${esc(d.code)}">เบิก</button>` : ''}<br><button type="button" class="ghost" data-need="adjust" data-adjust="${s.id}">ปรับยอด</button></div></div>`).join('') || '<p class="muted">ว่าง</p>'}
+    <div class="actions">${d.status === 'active' ? `<button type="button" data-need="receive" data-receive-at="${esc(d.code)}">รับเข้าช่องนี้</button>` : ''}<a class="button ghost" href="${pageUrl('/', state.warehouse)}&q=${encodeURIComponent(d.code)}">ดูบน 3D</a>${['active', 'blocked'].includes(d.status) ? `<button type="button" data-need="layout" data-edit="${d.id}">แก้ขนาด แบ่ง รวม</button>` : ''}</div>
     ${editsHtml(d.edits)}`;
 }
 
@@ -417,7 +417,7 @@ function draw() {
   if (tab === 'pick') $('#tab-pick').innerHTML = walk ? walkHtml() : jobs.pick.product ? jobHtml('pick') : listHtml();
 }
 function openTab(tab) {
-  if (!(tab in HINT) || (tab !== 'find' && !state.operator)) tab = 'find';
+  if (!(tab in HINT) || (tab !== 'find' && !can(tab))) tab = 'find';
   state.tab = tab;
   for (const b of document.querySelectorAll('.phone-tabs button')) { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   for (const s of document.querySelectorAll('.phone-body section')) s.hidden = s.id !== `tab-${tab}`;
@@ -499,7 +499,6 @@ if (page && !page.warehouse) say('บริษัทนี้ยังไม่�
 else if (page) {
   state.warehouse = page.warehouse;
   state.neighbours = sameSite(page.warehouses, page.warehouse);
-  state.operator = document.body.classList.contains('can-operate');
   $('#tab-find').innerHTML = '<h2>ค้นหาของในคลัง</h2><p class="muted">สแกนบาร์โค้ดสินค้าหรือป้ายช่อง หรือพิมพ์ด้านบน</p>';
   await work(async () => { state.products = await api('/api/products'); });
   $('#scan').disabled = false;

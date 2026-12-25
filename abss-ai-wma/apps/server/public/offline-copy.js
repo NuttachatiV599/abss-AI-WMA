@@ -8,7 +8,7 @@ import { api } from './common.js';
 const COPIES = 'awm-copies';
 const PAGE = 'awm-backup-page'; // sw.js reads it
 const FILES = [
-  '/backup.html', '/backup.js', '/backup.css', '/backup-sheets.js', '/style.css', '/shell.js', '/common.js', '/warehouses.js', '/offline-copy.js', '/spreadsheet.js',
+  '/backup.html', '/backup.js', '/backup.css', '/backup-sheets.js', '/style.css', '/shell.js', '/common.js', '/roles.js', '/warehouses.js', '/offline-copy.js', '/spreadsheet.js',
   ...['thai-400', 'thai-600', 'latin-400', 'latin-600'].map((f) => `/fonts/plex-thai-${f}.woff2`),
 ];
 const MAX_AGE = 30 * 60_000;

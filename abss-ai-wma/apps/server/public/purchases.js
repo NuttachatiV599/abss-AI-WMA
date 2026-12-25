@@ -2,7 +2,7 @@
 
 import { $, HELD_TH, api, conditionChip, esc, factorOf, findProduct, fmt } from './common.js';
 import { scanCode } from './scanner.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
 const state = { warehouse: null, manager: false, products: [], open: [], closed: [], order: null };
@@ -49,12 +49,12 @@ async function openList(done = '') {
   Object.assign(state, await api(url()), { order: null });
   const { open, closed } = state;
   $('#list').innerHTML = `
-    <div class="page-head"><h2>${open.length ? `รอรับ ${open.length} ใบ` : 'รอรับ'}</h2><div class="page-actions"><button type="button" class="need-manager" data-new>+ สร้างใบสั่งซื้อ</button></div></div>
+    <div class="page-head"><h2>${open.length ? `รอรับ ${open.length} ใบ` : 'รอรับ'}</h2><div class="page-actions"><button type="button" data-need="purchases" data-new>+ สร้างใบสั่งซื้อ</button></div></div>
     ${open.length ? `<div class="table-wrap"><table class="orders"><thead><tr><th>ใบสั่งซื้อ</th><th>สินค้า</th><th>นัดส่ง</th><th>รับแล้ว</th><th></th></tr></thead><tbody>
       ${open.map((o) => `<tr><td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td>
         <td>${o.expectedDate ? day(o.expectedDate) : '–'}${o.late ? '<div><span class="chip short-chip">เลยกำหนด</span></div>' : ''}</td><td class="progress">${progress(o)}</td>
-        <td class="do"><button type="button" data-receive="${o.id}">รับของ</button></td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="none"><h2>ไม่มีใบสั่งซื้อที่รอรับ</h2><p>${state.manager ? 'ใส่สินค้าที่สั่งไว้ พอรถมาถึงก็รับทีละรอบ ระบบบอกว่ายังค้างอะไร' : 'หัวหน้าคลังเป็นคนสร้างใบสั่งซื้อ แล้วใบที่รอรับจะขึ้นที่นี่'}</p></div>`}
+        <td class="do"><button type="button" data-need="receive" data-receive="${o.id}">รับของ</button></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="none"><h2>ไม่มีใบสั่งซื้อที่รอรับ</h2><p>${can('purchases') ? 'ใส่สินค้าที่สั่งไว้ พอรถมาถึงก็รับทีละรอบ ระบบบอกว่ายังค้างอะไร' : 'หัวหน้าคลังเป็นคนสร้างใบสั่งซื้อ แล้วใบที่รอรับจะขึ้นที่นี่'}</p></div>`}
     ${closed.length ? `<div class="block"><h2>ปิดแล้ว</h2><div class="table-wrap"><table class="orders"><thead><tr><th>ใบสั่งซื้อ</th><th>สินค้า</th><th>ผล</th><th>ปิดเมื่อ</th></tr></thead><tbody>
       ${closed.map((o) => `<tr><td class="doc">${doc(o)}</td><td class="goods">${goods(o)}</td><td><span class="chip ${o.status === 'received' ? 'picked' : ''}">${STATUS[o.status]}</span></td><td>${when(o.closedAt)}<div class="muted small">${esc(o.closedBy)}</div></td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
   show('list');
@@ -71,9 +71,9 @@ async function openOrder(id, done = '') {
     <div class="page-head"><div><h2 class="big">${esc(o.code)} <span class="chip ${o.status === 'received' ? 'picked' : ''}">${STATUS[o.status]}</span>${o.inspect ? '<span class="chip held">ต้องตรวจ QC</span>' : ''}</h2>
       <p class="muted">${[esc(o.supplier ?? ''), o.expectedDate && `นัดส่ง ${day(o.expectedDate)}${o.late ? ' (เลยกำหนด)' : ''}`, esc(o.note ?? '')].filter(Boolean).join(' · ')}</p></div>
       ${isOpen ? `<div class="page-actions">
-        <button type="button" class="ghost need-manager" data-edit>แก้ไข</button>
-        ${o.receipts.length ? '<button type="button" class="ghost need-manager" data-close-rest>ปิดยอดค้าง</button>' : '<button type="button" class="danger need-manager" data-cancel>ยกเลิกใบ</button>'}
-        <button type="button" data-receive="${o.id}">รับของ</button></div>` : ''}</div>
+        <button type="button" class="ghost" data-need="purchases" data-edit>แก้ไข</button>
+        ${o.receipts.length ? '<button type="button" class="ghost" data-need="purchases" data-close-rest>ปิดยอดค้าง</button>' : '<button type="button" class="danger" data-need="purchases" data-cancel>ยกเลิกใบ</button>'}
+        <button type="button" data-need="receive" data-receive="${o.id}">รับของ</button></div>` : ''}</div>
     <div class="table-wrap"><table class="orders lines"><thead><tr><th>สินค้า</th><th class="num">สั่ง</th><th class="num">มาแล้ว</th><th class="num">${isOpen ? 'ค้างรับ' : 'ไม่ได้มา'}</th><th>สภาพตอนรับ</th></tr></thead><tbody>
       ${o.lines.map((l) => `<tr><td><b class="mono">${esc(l.sku)}</b><div class="muted small">${esc(l.name)}</div></td><td class="num" data-label="สั่ง">${qty(l.qty)} ${esc(l.uom)}</td>
         <td class="num" data-label="มาแล้ว">${amount(l, l.arrived)}</td><td class="num" data-label="ค้าง">${due(l) ? `<b>${amount(l, due(l))}</b>` : '<span class="good">ครบ</span>'}</td>
@@ -315,7 +315,6 @@ const page = await openPage('purchases', { beforeLeave: async () => { if (bay &&
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า เพิ่มคลังในหน้าคลังสินค้าก่อน', false);
 else if (page) {
   state.warehouse = page.warehouse;
-  state.manager = ['manager', 'admin'].includes(page.me.company.role);
   const wanted = location.hash.slice(1);
   work(async () => {
     state.products = await api('/api/products');

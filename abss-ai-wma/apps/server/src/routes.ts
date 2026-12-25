@@ -2,7 +2,8 @@ import { Hono, type Context } from 'hono';
 import {
   generateLocations, planRegeneration, assertTemplate, locationCenter, toThree,
 } from '../../../packages/location-core/src/index.ts';
-import { withLogin, atLeast, ROLES, type Connect, type Tx, type Role, type Login } from './db.ts';
+import { RIGHTS, ROLES, differences, nameOf } from '../public/roles.js';
+import { withLogin, type Connect, type Tx, type Role, type Login } from './db.ts';
 import {
   loadProfiles, toTemplate, toRack, lockStoredLocations, lockStructure, applyPlan, audit,
 } from './rows.ts';
@@ -49,14 +50,14 @@ function uuidParam(c: Context, name: string): string {
   return id;
 }
 
-/** What a role may do. Everything else in the API needs at least `viewer`. */
-function requireRole(login: Login, need: Role, wanted: string | undefined): void {
+/** Lets in whoever has any one of the rights in `need`. */
+function requireRight(login: Login, need: string[], wanted: string | undefined): void {
   if (!login.userId) throw httpError(403, `บัญชี ${login.email} ยังไม่ได้รับสิทธิ์ใช้งาน AWM ติดต่อผู้ดูแลระบบของบริษัท`);
   if (!login.company) throw httpError(403, 'บัญชีนี้ยังไม่ได้อยู่ในบริษัทใด ติดต่อผู้ดูแลระบบ');
   if (wanted && wanted !== login.company.id) throw httpError(403, 'คุณไม่ได้อยู่ในบริษัทนี้');
-  if (!atLeast(login.company.role, need)) throw httpError(403, `ต้องเป็น ${ROLE_TH[need]} ขึ้นไป (คุณเป็น ${ROLE_TH[login.company.role]})`);
+  if (!may(login, ...need)) throw httpError(403, `บัญชีนี้ไม่มีสิทธิ์ ${need.map((r) => `“${nameOf(r)}”`).join(' หรือ ')} ให้ผู้ดูแลระบบเปิดให้`);
 }
-const ROLE_TH: Record<Role, string> = { viewer: 'ผู้ดู', operator: 'พนักงานคลัง', manager: 'หัวหน้าคลัง', admin: 'ผู้ดูแลระบบ' };
+const may = (login: Login, ...rights: string[]) => rights.some((r) => login.company!.rights.includes(r));
 
 // Database errors become answers a person can act on.
 const PG_STATUS: Record<string, number> = { '23514': 409, '23505': 409, '23503': 400, '22P02': 400, '42501': 403, '23502': 400 };
@@ -97,14 +98,14 @@ function translate(message: string): string {
 export function createApi(connectFor: (c: Context) => Connect, identify: Identify) {
   const app = new Hono();
   /**
-   * Runs `work` as the signed-in person, in their company's transaction, if their role is at least `need`,
-   * and answers with its result as JSON.
+   * Runs `work` as the signed-in person, in their company's transaction, if they have one of the rights in
+   * `need` ('a' or 'a b', the ids in public/roles.js), and answers with its result as JSON.
    */
-  const reply = async <T>(c: Context, need: Role, work: (tx: Tx, login: Login) => Promise<T>) => {
+  const reply = async <T>(c: Context, need: string, work: (tx: Tx, login: Login) => Promise<T>) => {
     const email = await identify(c);
     const wanted = wantedCompany(c);
     return c.json(await withLogin(connectFor(c), email, wanted, (tx, login) => {
-      requireRole(login, need, wanted);
+      requireRight(login, need.split(' '), wanted);
       return work(tx, login);
     }) as any);
   };
@@ -127,20 +128,20 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     return c.json({ ...login, logoutUrl: LOGOUT_PATH });
   });
 
-  app.get('/api/warehouses', (c) => reply(c, 'viewer', listWarehouses));
-  app.post('/api/warehouses', (c) => reply(c, 'manager', async (tx, me) => createWarehouse(tx, await body(c), me.email)));
-  app.post('/api/warehouses/import', (c) => reply(c, 'manager', async (tx, me) => importPlan(tx, await body(c), me.email)));
-  app.put('/api/warehouses/:id', (c) => reply(c, 'manager', async (tx, me) => updateWarehouse(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses', (c) => reply(c, 'view', listWarehouses));
+  app.post('/api/warehouses', (c) => reply(c, 'layout', async (tx, me) => createWarehouse(tx, await body(c), me.email)));
+  app.post('/api/warehouses/import', (c) => reply(c, 'layout', async (tx, me) => importPlan(tx, await body(c), me.email)));
+  app.put('/api/warehouses/:id', (c) => reply(c, 'layout', async (tx, me) => updateWarehouse(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Sites: warehouses that stand together. A new one comes with its first warehouse (newSiteName).
-  app.get('/api/sites', (c) => reply(c, 'viewer', listSites));
-  app.put('/api/sites/:id', (c) => reply(c, 'manager', async (tx, me) => updateSite(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/sites/:id', (c) => reply(c, 'manager', (tx, me) => deleteSite(tx, uuidParam(c, 'id'), me.email)));
+  app.get('/api/sites', (c) => reply(c, 'view', listSites));
+  app.put('/api/sites/:id', (c) => reply(c, 'layout', async (tx, me) => updateSite(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/sites/:id', (c) => reply(c, 'layout', (tx, me) => deleteSite(tx, uuidParam(c, 'id'), me.email)));
   // The same search as below, in the other warehouses of the site: only how much is where.
-  app.get('/api/warehouses/:id/elsewhere', (c) => reply(c, 'viewer', (tx) => searchElsewhere(tx, uuidParam(c, 'id'), c.req.query())));
+  app.get('/api/warehouses/:id/elsewhere', (c) => reply(c, 'view', (tx) => searchElsewhere(tx, uuidParam(c, 'id'), c.req.query())));
 
   // Everything the 3D twin needs in one call: the published layout's racks and every live cell with its fill level.
-  app.get('/api/warehouses/:id/scene', (c) => reply(c, 'viewer', async (tx) => {
+  app.get('/api/warehouses/:id/scene', (c) => reply(c, 'view', async (tx) => {
     const wh = (await tx.query('SELECT id, code, name, width_mm, length_mm, height_mm FROM warehouses WHERE id = $1', [c.req.param('id')])).rows[0];
     if (!wh) throw httpError(404, 'warehouse not found');
     const zones = (await tx.query('SELECT id, code, name, zone_type FROM zones WHERE warehouse_id = $1 ORDER BY code', [wh.id])).rows;
@@ -174,7 +175,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   }));
 
   // X-Ray search: a location code, a SKU, a product name or a lot.
-  app.get('/api/warehouses/:id/search', (c) => reply(c, 'viewer', async (tx) => {
+  app.get('/api/warehouses/:id/search', (c) => reply(c, 'view', async (tx) => {
     const q = (c.req.query('q') ?? '').trim();
     if (q.length === 0) return [];
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
@@ -188,7 +189,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
         ORDER BY l.pick_sequence, l.code LIMIT 500`, [c.req.param('id'), like])).rows;
   }));
 
-  app.get('/api/locations/:id', (c) => reply(c, 'viewer', async (tx) => {
+  app.get('/api/locations/:id', (c) => reply(c, 'view', async (tx) => {
     const loc = (await tx.query(
       `SELECT l.*, o.occupancy, o.qty_in_capacity_uom, p.code AS profile_code, p.name AS profile_name
          FROM locations l JOIN v_location_occupancy o ON o.location_id = l.id
@@ -212,20 +213,21 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   }));
 
   // ───────────── the product register (everyone looks, manager edits) ─────────────
-  app.get('/api/products', (c) => reply(c, 'viewer', listProducts));
-  app.post('/api/products', (c) => reply(c, 'manager', async (tx, me) => createProduct(tx, await body(c), me.email)));
-  app.put('/api/products/:id', (c) => reply(c, 'manager', async (tx, me) => updateProduct(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/products/:id', (c) => reply(c, 'manager', (tx, me) => deleteProduct(tx, uuidParam(c, 'id'), me.email)));
+  app.get('/api/products', (c) => reply(c, 'view', listProducts));
+  app.post('/api/products', (c) => reply(c, 'products', async (tx, me) => createProduct(tx, await body(c), me.email)));
+  app.put('/api/products/:id', (c) => reply(c, 'products', async (tx, me) => updateProduct(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/products/:id', (c) => reply(c, 'products', (tx, me) => deleteProduct(tx, uuidParam(c, 'id'), me.email)));
   // Called twice by the page: first to preview the file, then with save = true.
-  app.post('/api/products/import', (c) => reply(c, 'manager', async (tx, me) => importProducts(tx, await body(c), me.email)));
+  app.post('/api/products/import', (c) => reply(c, 'products', async (tx, me) => importProducts(tx, await body(c), me.email)));
 
   // Receive, pick, transfer: everything goes through post_stock_movement().
-  app.post('/api/movements', (c) => reply(c, 'operator', async (tx, me) => {
+  app.post('/api/movements', (c) => reply(c, 'receive pick transfer', async (tx, me) => {
     const b = await body<{
       warehouseId: string; type: 'receive' | 'pick' | 'transfer'; sku: string; qty: number; uom: string;
       fromCode?: string; toCode?: string; toWarehouseId?: string; lotNo?: string; expiryDate?: string; refDoc?: string;
     }>(c);
     if (!['receive', 'pick', 'transfer'].includes(b.type)) throw httpError(400, 'type ต้องเป็น receive / pick / transfer'); // an adjustment needs a reason: /adjust
+    requireRight(me, [b.type], undefined);
     if (b.type === 'transfer') return transfer(tx, b.warehouseId, b, me.email);
     const product = (await tx.query('SELECT id, sku, lot_control, expiry_control FROM products WHERE sku = $1', [b.sku])).rows[0];
     if (!product) throw httpError(400, `ไม่พบสินค้า ${b.sku}`);
@@ -251,110 +253,110 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   }));
 
   // Pick a quantity and let FIFO choose the cells. Called twice by the page: the plan, then the same plan with save = true.
-  app.post('/api/warehouses/:id/pick', (c) => reply(c, 'operator', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/pick', (c) => reply(c, 'pick', async (tx, me) => pickFifo(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // What the Lot box of a pick order suggests.
-  app.get('/api/warehouses/:id/lots', (c) => reply(c, 'operator', (tx) => listLots(tx, uuidParam(c, 'id'), c.req.query('sku') ?? '')));
+  app.get('/api/warehouses/:id/lots', (c) => reply(c, 'pick orders', (tx) => listLots(tx, uuidParam(c, 'id'), c.req.query('sku') ?? '')));
 
   // ───────────── pick orders: several products, one walk, one confirmation ─────────────
-  app.get('/api/warehouses/:id/orders', (c) => reply(c, 'operator', (tx) => listOrders(tx, uuidParam(c, 'id'))));
-  app.post('/api/warehouses/:id/orders', (c) => reply(c, 'operator', async (tx, me) => createOrder(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.get('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', (tx) => getOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
-  app.put('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', async (tx, me) => updateOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'operator', (tx, me) => cancelOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
+  app.get('/api/warehouses/:id/orders', (c) => reply(c, 'pick orders', (tx) => listOrders(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/orders', (c) => reply(c, 'orders', async (tx, me) => createOrder(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'pick orders', (tx) => getOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'orders', async (tx, me) => updateOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/orders/:orderId', (c) => reply(c, 'orders', (tx, me) => cancelOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
   // Called twice, like the single pick: the plan, then the same plan with save = true.
-  app.post('/api/warehouses/:id/orders/:orderId/pick', (c) => reply(c, 'operator', async (tx, me) => pickOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/orders/:orderId/pick', (c) => reply(c, 'pick', async (tx, me) => pickOrder(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
-  app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'operator', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/putaway', (c) => reply(c, 'receive', async (tx, me) => putAway(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── pick rounds: several orders walked together, one zone per person ─────────────
-  app.get('/api/warehouses/:id/rounds', (c) => reply(c, 'operator', (tx) => listRounds(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/rounds', (c) => reply(c, 'pick orders', (tx) => listRounds(tx, uuidParam(c, 'id'))));
   // Called twice: which zones and cells these orders come to, then the same plan with save = true reserves the goods.
-  app.post('/api/warehouses/:id/rounds', (c) => reply(c, 'operator', async (tx, me) => createRound(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/rounds/:roundId', (c) => reply(c, 'operator', (tx, me) => cancelRound(tx, uuidParam(c, 'id'), uuidParam(c, 'roundId'), me.email)));
+  app.post('/api/warehouses/:id/rounds', (c) => reply(c, 'pick', async (tx, me) => createRound(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/rounds/:roundId', (c) => reply(c, 'pick', (tx, me) => cancelRound(tx, uuidParam(c, 'id'), uuidParam(c, 'roundId'), me.email)));
   const zonePath = '/api/warehouses/:id/rounds/:roundId/zones/:zone';
   const zoneOf = (c: Context) => [uuidParam(c, 'id'), uuidParam(c, 'roundId'), c.req.param('zone') ?? ''] as const;
-  app.get(zonePath, (c) => reply(c, 'operator', (tx, me) => getZoneWalk(tx, ...zoneOf(c), me.email)));
-  app.post(`${zonePath}/take`, (c) => reply(c, 'operator', (tx, me) => takeZone(tx, ...zoneOf(c), me.email)));
-  app.post(`${zonePath}/pick`, (c) => reply(c, 'operator', async (tx, me) => pickZone(tx, ...zoneOf(c), await body(c), me.email)));
-  app.post(`${zonePath}/missing`, (c) => reply(c, 'operator', async (tx, me) => reportMissing(tx, ...zoneOf(c), await body(c), me.email)));
+  app.get(zonePath, (c) => reply(c, 'pick', (tx, me) => getZoneWalk(tx, ...zoneOf(c), me.email)));
+  app.post(`${zonePath}/take`, (c) => reply(c, 'pick', (tx, me) => takeZone(tx, ...zoneOf(c), me.email)));
+  app.post(`${zonePath}/pick`, (c) => reply(c, 'pick', async (tx, me) => pickZone(tx, ...zoneOf(c), await body(c), me.email)));
+  app.post(`${zonePath}/missing`, (c) => reply(c, 'pick', async (tx, me) => reportMissing(tx, ...zoneOf(c), await body(c), me.email)));
 
   // ───────────── packing and shipping: picked order → packages → a carrier takes them ─────────────
-  app.get('/api/warehouses/:id/shipping', (c) => reply(c, 'operator', (tx) => listShipping(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/shipping', (c) => reply(c, 'ship ship_manage', (tx) => listShipping(tx, uuidParam(c, 'id'))));
   const packing = '/api/warehouses/:id/packings/:orderId';
-  app.get(packing, (c) => reply(c, 'operator', (tx) => getPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
-  app.put(packing, (c) => reply(c, 'operator', async (tx, me) => savePacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
-  app.post(`${packing}/reopen`, (c) => reply(c, 'operator', async (tx, me) => reopenPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
-  app.post(`${packing}/skip`, (c) => reply(c, 'operator', async (tx, me) => skipShipping(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
-  app.post('/api/warehouses/:id/shipments', (c) => reply(c, 'operator', async (tx, me) => createShipment(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.get('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'operator', (tx) => getShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'))));
-  app.put('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'operator', async (tx, me) => updateShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'manager', (tx, me) => cancelShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), me.email)));
-  app.get('/api/carriers', (c) => reply(c, 'operator', listCarriers));
-  app.post('/api/carriers', (c) => reply(c, 'manager', async (tx, me) => createCarrier(tx, await body(c), me.email)));
-  app.put('/api/carriers/:id', (c) => reply(c, 'manager', async (tx, me) => updateCarrier(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get(packing, (c) => reply(c, 'ship', (tx) => getPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put(packing, (c) => reply(c, 'ship', async (tx, me) => savePacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post(`${packing}/reopen`, (c) => reply(c, 'ship', async (tx, me) => reopenPacking(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post(`${packing}/skip`, (c) => reply(c, 'ship', async (tx, me) => skipShipping(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/shipments', (c) => reply(c, 'ship', async (tx, me) => createShipment(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'ship ship_manage', (tx) => getShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'))));
+  app.put('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'ship', async (tx, me) => updateShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/shipments/:shipmentId', (c) => reply(c, 'ship_manage', (tx, me) => cancelShipment(tx, uuidParam(c, 'id'), uuidParam(c, 'shipmentId'), me.email)));
+  app.get('/api/carriers', (c) => reply(c, 'ship ship_manage', listCarriers));
+  app.post('/api/carriers', (c) => reply(c, 'ship_manage', async (tx, me) => createCarrier(tx, await body(c), me.email)));
+  app.put('/api/carriers/:id', (c) => reply(c, 'ship_manage', async (tx, me) => updateCarrier(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── purchase orders: written (manager) → received, one delivery at a time (operator) ─────────────
-  app.get('/api/warehouses/:id/purchases', (c) => reply(c, 'operator', (tx) => listPurchases(tx, uuidParam(c, 'id'))));
-  app.post('/api/warehouses/:id/purchases', (c) => reply(c, 'manager', async (tx, me) => createPurchase(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.get('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'operator', (tx) => getPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
-  app.put('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'manager', async (tx, me) => updatePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'manager', (tx, me) => cancelPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
-  app.post('/api/warehouses/:id/purchases/:orderId/close', (c) => reply(c, 'manager', async (tx, me) => closePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/purchases', (c) => reply(c, 'receive purchases', (tx) => listPurchases(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/purchases', (c) => reply(c, 'purchases', async (tx, me) => createPurchase(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'receive purchases', (tx) => getPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'))));
+  app.put('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'purchases', async (tx, me) => updatePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/purchases/:orderId', (c) => reply(c, 'purchases', (tx, me) => cancelPurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), me.email)));
+  app.post('/api/warehouses/:id/purchases/:orderId/close', (c) => reply(c, 'purchases', async (tx, me) => closePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
   // Called twice: the plan, then the same plan with save = true.
-  app.post('/api/warehouses/:id/purchases/:orderId/receive', (c) => reply(c, 'operator', async (tx, me) => receivePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/purchases/:orderId/receive', (c) => reply(c, 'receive', async (tx, me) => receivePurchase(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
   // Goods nobody may pick, and what QC decides about them.
-  app.get('/api/warehouses/:id/quality', (c) => reply(c, 'operator', (tx) => listHeld(tx, uuidParam(c, 'id'))));
-  app.post('/api/warehouses/:id/quality', (c) => reply(c, 'manager', async (tx, me) => decide(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/quality', (c) => reply(c, 'receive quality', (tx) => listHeld(tx, uuidParam(c, 'id'))));
+  app.post('/api/warehouses/:id/quality', (c) => reply(c, 'quality', async (tx, me) => decide(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // Everything out of these cells and into others, in one go: clears the way for deleting cells from the layout.
-  app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'operator', async (tx, me) =>
+  app.post('/api/warehouses/:id/empty-cells', (c) => reply(c, 'transfer', async (tx, me) =>
     emptyCells(tx, uuidParam(c, 'id'), (await body<{ moves?: CellMove[] }>(c)).moves, me.email)));
 
   // ───────────── opening stock: import (manager) → count on the floor (operator) → confirm (manager) ─────────────
-  app.get('/api/warehouses/:id/opening', (c) => reply(c, 'operator', (tx) => getOpening(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/opening', (c) => reply(c, 'count count_manage', (tx) => getOpening(tx, uuidParam(c, 'id'))));
   // Called twice by the page, like the product import: preview, then save = true.
-  app.post('/api/warehouses/:id/opening/import', (c) => reply(c, 'manager', async (tx, me) => importOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.post('/api/warehouses/:id/opening/lines', (c) => reply(c, 'operator', async (tx, me) => addFoundLine(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.put('/api/warehouses/:id/opening/counts', (c) => reply(c, 'operator', async (tx, me) => saveCounts(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/opening/lines/:lineId', (c) => reply(c, 'manager', (tx, me) => removeLine(tx, uuidParam(c, 'id'), uuidParam(c, 'lineId'), me.email)));
-  app.post('/api/warehouses/:id/opening/confirm', (c) => reply(c, 'manager', async (tx, me) => confirmOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/opening', (c) => reply(c, 'manager', (tx, me) => cancelOpening(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/warehouses/:id/opening/import', (c) => reply(c, 'count_manage', async (tx, me) => importOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/opening/lines', (c) => reply(c, 'count', async (tx, me) => addFoundLine(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.put('/api/warehouses/:id/opening/counts', (c) => reply(c, 'count', async (tx, me) => saveCounts(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/opening/lines/:lineId', (c) => reply(c, 'count_manage', (tx, me) => removeLine(tx, uuidParam(c, 'id'), uuidParam(c, 'lineId'), me.email)));
+  app.post('/api/warehouses/:id/opening/confirm', (c) => reply(c, 'count_manage', async (tx, me) => confirmOpening(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/opening', (c) => reply(c, 'count_manage', (tx, me) => cancelOpening(tx, uuidParam(c, 'id'), me.email)));
 
   // ───────────── cycle counts: some cells (manager) → count on the floor (operator) → close (manager) ─────────────
-  app.get('/api/warehouses/:id/counts', (c) => reply(c, 'operator', (tx) => listCounts(tx, uuidParam(c, 'id'))));
-  app.get('/api/warehouses/:id/counts/suggest', (c) => reply(c, 'manager', (tx) => suggestCells(tx, uuidParam(c, 'id'), c.req.query())));
-  app.post('/api/warehouses/:id/counts', (c) => reply(c, 'manager', async (tx, me) => createCount(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.get('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'operator', (tx, me) =>
-    getCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), { withLines: atLeast(me.company!.role, 'manager') })));
-  app.delete('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'manager', (tx, me) => cancelCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), me.email)));
-  app.post('/api/warehouses/:id/counts/:countId/close', (c) => reply(c, 'manager', async (tx, me) => closeCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), await body(c), me.email)));
-  app.get('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'operator', (tx) => openCell(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'))));
-  app.put('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'operator', async (tx, me) =>
+  app.get('/api/warehouses/:id/counts', (c) => reply(c, 'count count_manage', (tx) => listCounts(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/counts/suggest', (c) => reply(c, 'count_manage', (tx) => suggestCells(tx, uuidParam(c, 'id'), c.req.query())));
+  app.post('/api/warehouses/:id/counts', (c) => reply(c, 'count_manage', async (tx, me) => createCount(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'count count_manage', (tx, me) =>
+    getCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), { withLines: may(me, 'count_manage') })));
+  app.delete('/api/warehouses/:id/counts/:countId', (c) => reply(c, 'count_manage', (tx, me) => cancelCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), me.email)));
+  app.post('/api/warehouses/:id/counts/:countId/close', (c) => reply(c, 'count_manage', async (tx, me) => closeCount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'count', (tx) => openCell(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'))));
+  app.put('/api/warehouses/:id/counts/:countId/cells/:cellId', (c) => reply(c, 'count', async (tx, me) =>
     countCell(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'), await body(c), me.email)));
-  app.post('/api/warehouses/:id/counts/:countId/cells/:cellId/recount', (c) => reply(c, 'manager', (tx, me) =>
+  app.post('/api/warehouses/:id/counts/:countId/cells/:cellId/recount', (c) => reply(c, 'count_manage', (tx, me) =>
     askRecount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'), me.email)));
   // One balance set right without a count, always with a reason.
-  app.post('/api/warehouses/:id/adjust', (c) => reply(c, 'manager', async (tx, me) => adjustBalance(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/adjust', (c) => reply(c, 'adjust', async (tx, me) => adjustBalance(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── when the system is down: the warehouse as one document, and who last took it out ─────────────
-  app.get('/api/warehouses/:id/backup', (c) => reply(c, 'viewer', (tx, me) =>
-    getBackup(tx, uuidParam(c, 'id'), { withOrders: atLeast(me.company!.role, 'operator') })));
-  app.post('/api/warehouses/:id/backup/exported', (c) => reply(c, 'viewer', async (tx, me) => recordExport(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.get('/api/warehouses/:id/backup', (c) => reply(c, 'view', (tx, me) =>
+    getBackup(tx, uuidParam(c, 'id'), { withOrders: may(me, 'orders', 'pick') })));
+  app.post('/api/warehouses/:id/backup/exported', (c) => reply(c, 'view', async (tx, me) => recordExport(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
-  app.get('/api/templates', (c) => reply(c, 'viewer', async (tx) =>
+  app.get('/api/templates', (c) => reply(c, 'view', async (tx) =>
     (await tx.query(
       `SELECT t.*, (SELECT count(*) FROM racks r JOIN layouts l ON l.id = r.layout_id AND l.status = 'published'
                      WHERE r.template_id = t.id)::int AS rack_count
          FROM rack_templates t ORDER BY t.code`)).rows));
 
-  app.post('/api/templates', (c) => reply(c, 'manager', async (tx, me) => createTemplate(tx, await body(c), me.email)));
-  app.delete('/api/templates/:id', (c) => reply(c, 'manager', (tx, me) => deleteTemplate(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/templates', (c) => reply(c, 'layout', async (tx, me) => createTemplate(tx, await body(c), me.email)));
+  app.delete('/api/templates/:id', (c) => reply(c, 'layout', (tx, me) => deleteTemplate(tx, uuidParam(c, 'id'), me.email)));
 
   // Template edits apply at once (พี่ต้อย's decision): every placed rack regenerates in the same transaction,
   // unless a cell holding stock would disappear — then nothing changes and the conflicts come back.
-  app.put('/api/templates/:id', (c) => reply(c, 'manager', async (tx, me) => {
+  app.put('/api/templates/:id', (c) => reply(c, 'layout', async (tx, me) => {
       await lockStructure(tx);
       const before = (await tx.query('SELECT * FROM rack_templates WHERE id = $1 FOR UPDATE', [c.req.param('id')])).rows[0];
       if (!before) throw httpError(404, 'template not found');
@@ -403,49 +405,53 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   // ───────────── 2D Layout Editor (manager) ─────────────
   // The draft is one document: saved whole, checked on every save, and turned into cells only by publish.
-  app.get('/api/warehouses/:id/layout', (c) => reply(c, 'manager', (tx) => loadEditor(tx, uuidParam(c, 'id'))));
-  app.put('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', async (tx, me) => saveDraft(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.delete('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', (tx, me) => discardDraft(tx, uuidParam(c, 'id'), me.email)));
-  app.post('/api/warehouses/:id/layout/publish', (c) => reply(c, 'manager', async (tx, me) =>
+  app.get('/api/warehouses/:id/layout', (c) => reply(c, 'layout', (tx) => loadEditor(tx, uuidParam(c, 'id'))));
+  app.put('/api/warehouses/:id/layout/draft', (c) => reply(c, 'layout', async (tx, me) => saveDraft(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.delete('/api/warehouses/:id/layout/draft', (c) => reply(c, 'layout', (tx, me) => discardDraft(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/warehouses/:id/layout/publish', (c) => reply(c, 'layout', async (tx, me) =>
     publishDraft(tx, uuidParam(c, 'id'), (await body<{ revision?: number }>(c)).revision, me.email)));
-  app.post('/api/warehouses/:id/zones', (c) => reply(c, 'manager', async (tx, me) => addZone(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/warehouses/:id/zones', (c) => reply(c, 'layout', async (tx, me) => addZone(tx, uuidParam(c, 'id'), await body(c), me.email)));
 
   // ───────────── site edits: size, capacity, split, merge, and back again (manager) ─────────────
   // What cells of these sizes hold of a product. Only arithmetic: saving a capacity is up to the person.
-  app.post('/api/capacity', (c) => reply(c, 'manager', async (tx) => calculateCapacity(tx, await body(c))));
-  app.get('/api/locations/:id/edit', (c) => reply(c, 'manager', (tx) => editChoices(tx, uuidParam(c, 'id'))));
+  app.post('/api/capacity', (c) => reply(c, 'layout', async (tx) => calculateCapacity(tx, await body(c))));
+  app.get('/api/locations/:id/edit', (c) => reply(c, 'layout', (tx) => editChoices(tx, uuidParam(c, 'id'))));
   // With preview = true, these two answer what the new sizes hold and change nothing.
-  app.patch('/api/locations/:id', (c) => reply(c, 'manager', async (tx, me) => editCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.post('/api/locations/:id/split', (c) => reply(c, 'manager', async (tx, me) => splitCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
-  app.post('/api/locations/:id/restore', (c) => reply(c, 'manager', (tx, me) => restoreCell(tx, uuidParam(c, 'id'), me.email)));
-  app.post('/api/locations/merge', (c) => reply(c, 'manager', async (tx, me) => mergeCells(tx, await body(c), me.email)));
+  app.patch('/api/locations/:id', (c) => reply(c, 'layout', async (tx, me) => editCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/locations/:id/split', (c) => reply(c, 'layout', async (tx, me) => splitCell(tx, uuidParam(c, 'id'), await body(c), me.email)));
+  app.post('/api/locations/:id/restore', (c) => reply(c, 'layout', (tx, me) => restoreCell(tx, uuidParam(c, 'id'), me.email)));
+  app.post('/api/locations/merge', (c) => reply(c, 'layout', async (tx, me) => mergeCells(tx, await body(c), me.email)));
   // Where a label leads whose cell was split or merged since it was printed.
-  app.get('/api/warehouses/:id/moved', (c) => reply(c, 'viewer', (tx) => cellsNow(tx, uuidParam(c, 'id'), c.req.query('code') ?? '')));
+  app.get('/api/warehouses/:id/moved', (c) => reply(c, 'view', (tx) => cellsNow(tx, uuidParam(c, 'id'), c.req.query('code') ?? '')));
 
   // ───────────── who changed what (manager; who may use the company: admin) ─────────────
-  const withPeople = (me: Login) => ({ withPeople: atLeast(me.company!.role, 'admin') });
-  app.get('/api/history', (c) => reply(c, 'manager', (tx, me) => listHistory(tx, c.req.query(), withPeople(me))));
-  app.get('/api/history/event', (c) => reply(c, 'manager', (tx, me) => getEvent(tx, c.req.query(), withPeople(me))));
+  const withPeople = (me: Login) => ({ withPeople: may(me, 'people') });
+  app.get('/api/history', (c) => reply(c, 'history', (tx, me) => listHistory(tx, c.req.query(), withPeople(me))));
+  app.get('/api/history/event', (c) => reply(c, 'history', (tx, me) => getEvent(tx, c.req.query(), withPeople(me))));
 
   // ───────────── the company's people (admin) ─────────────
-  app.get('/api/members', (c) => reply(c, 'admin', async (tx) => (await tx.query('SELECT * FROM company_members()')).rows));
+  app.get('/api/members', (c) => reply(c, 'people', async (tx) => (await tx.query('SELECT * FROM company_members()')).rows));
 
   const member = async (tx: Tx, key: 'email' | 'user_id', value: string) =>
-    (await tx.query(`SELECT email, display_name AS "displayName", role FROM company_members() WHERE ${key} = $1`, [value])).rows[0] ?? null;
+    (await tx.query(`SELECT email, display_name AS "displayName", role, allow, deny FROM company_members() WHERE ${key} = $1`, [value])).rows[0] ?? null;
 
-  // Add someone by email, or change their role (same call: the email is the key).
-  app.put('/api/members', (c) => reply(c, 'admin', async (tx, me) => {
-    const b = await body<{ email?: string; role?: string; displayName?: string }>(c);
+  // Add someone by email, change their role, or tick their own rights (same call: the email is the key).
+  // `rights` is everything they should be able to do; left out, they follow their role, or keep their ticks if it stays the same.
+  app.put('/api/members', (c) => reply(c, 'people', async (tx, me) => {
+    const b = await body<{ email?: string; role?: string; displayName?: string; rights?: string[] }>(c);
     const email = (b.email ?? '').trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw httpError(400, 'อีเมลไม่ถูกต้อง');
     if (!ROLES.includes(b.role as Role)) throw httpError(400, `role ต้องเป็น ${ROLES.join(' / ')}`);
+    if (b.rights !== undefined && !(Array.isArray(b.rights) && b.rights.every((r) => RIGHTS.some((x) => x.id === r)))) throw httpError(400, 'มีสิทธิ์ที่ระบบไม่รู้จัก โหลดหน้าใหม่');
+    if (b.rights?.includes('people') && b.role !== 'admin') throw httpError(400, 'จัดการผู้ใช้และสิทธิ์ได้เฉพาะผู้ดูแลระบบ เปลี่ยนบทบาทแทน');
+    const own = b.rights ? differences(b.role as Role, b.rights) : { allow: null, deny: null };
     const before = await member(tx, 'email', email);
-    const id = (await tx.query('SELECT set_company_member($1, $2, $3) AS id', [email, b.role, b.displayName ?? null])).rows[0].id;
+    const id = (await tx.query('SELECT set_company_member($1, $2, $3, $4, $5) AS id', [email, b.role, b.displayName ?? null, own.allow, own.deny])).rows[0].id;
     await audit(tx, 'membership', id, 'set', before, await member(tx, 'email', email), me.email);
     return { id };
   }));
 
-  app.delete('/api/members/:userId', (c) => reply(c, 'admin', async (tx, me) => {
+  app.delete('/api/members/:userId', (c) => reply(c, 'people', async (tx, me) => {
     const id = c.req.param('userId');
     if (!UUID_RE.test(id)) throw httpError(400, 'bad user id');
     const before = await member(tx, 'user_id', id);

@@ -4,7 +4,7 @@
 import { $, api, esc, factorOf, findProduct, fmt } from './common.js';
 import { countKinds, divide, goodsWeight, KIND_TH, leftOf, MAX_PACKAGES, packageCode, putIn } from './packing.js';
 import { scanCode } from './scanner.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 import { pageUrl } from './warehouses.js';
 
 const state = { warehouse: null, manager: false, products: [], toPack: [], packed: [], notShipped: [], shipments: [], recipients: [], carriers: [], chosen: new Set() };
@@ -34,25 +34,25 @@ function render() {
     <section class="block"><div class="page-head"><h2>รอแพ็ก${toPack.length ? ` ${toPack.length} ใบ` : ''}</h2><div class="page-actions"><button type="button" class="ghost" data-carriers>ขนส่ง</button></div></div>
       ${toPack.length ? table(['ใบเบิก', 'ของที่หยิบมา', 'หมายเหตุ', 'หยิบเสร็จ', ''], toPack.map((o) => `<tr>${doc(o)}<td class="goods">${goods(o)}</td>
         <td>${esc(o.note ?? '')}</td><td>${when(o.pickedAt)}</td>
-        <td class="do"><button type="button" data-pack="${o.id}">${o.packages.length ? 'แพ็กต่อ' : 'แพ็ก'}</button> <button type="button" class="ghost" data-skip="${o.id}">ไม่ต้องส่ง</button></td></tr>`))
+        <td class="do"><button type="button" data-need="ship" data-pack="${o.id}">${o.packages.length ? 'แพ็กต่อ' : 'แพ็ก'}</button> <button type="button" class="ghost" data-need="ship" data-skip="${o.id}">ไม่ต้องส่ง</button></td></tr>`))
       : '<div class="none"><h2>ไม่มีใบเบิกที่รอแพ็ก</h2><p>ใบเบิกที่หยิบครบแล้วจะขึ้นที่นี่</p></div>'}</section>
-    <section class="block" ${packed.length ? '' : 'hidden'}><div class="page-head"><h2>แพ็กแล้ว รอขึ้นรถ ${packed.length} ใบ</h2><div class="page-actions"><button type="button" id="ship">ส่งขึ้นรถ</button></div></div>
+    <section class="block" ${packed.length ? '' : 'hidden'}><div class="page-head"><h2>แพ็กแล้ว รอขึ้นรถ ${packed.length} ใบ</h2><div class="page-actions"><button type="button" data-need="ship" id="ship">ส่งขึ้นรถ</button></div></div>
       ${table([null, 'ใบเบิก', 'ผู้รับ', 'จำนวนชิ้น', 'ขนส่งที่ตั้งไว้', ''], packed.map((o) => `<tr><td class="tick"><input type="checkbox" data-choose="${o.id}" ${state.chosen.has(o.id) ? 'checked' : ''} aria-label="เลือก PICK-${o.no}"></td>${doc(o)}
         <td class="who-to"><b>${esc(o.recipient)}</b><div class="muted small">${esc(o.address ?? '')}</div></td>
         <td><b>${fmt(o.packages.length)}</b> ชิ้น<div class="muted small">${countKinds(o.packages)}</div></td><td>${esc(carrierName(o.carrierId) || '–')}</td>
-        <td class="do">${printLink('labels', o.id, 'พิมพ์ป้าย')} <button type="button" class="ghost" data-reopen="${o.id}">แก้การแพ็ก</button></td></tr>`))}</section>
+        <td class="do">${printLink('labels', o.id, 'พิมพ์ป้าย')} <button type="button" class="ghost" data-need="ship" data-reopen="${o.id}">แก้การแพ็ก</button></td></tr>`))}</section>
     <section class="block" ${shipments.length ? '' : 'hidden'}><h2>ส่งออกแล้ว</h2>
       ${table(['เที่ยวส่ง', 'ขนส่ง', 'เลขติดตาม', 'ใบเบิก', ''], shipments.map((s) => `<tr><td class="doc"><b>SHIP-${s.no}</b><div class="muted small">${when(s.shippedAt)}</div></td>
         <td><b>${esc(s.carrier)}</b>${s.carrierPhone ? `<div class="small">โทร ${esc(s.carrierPhone)}</div>` : ''}<div class="muted small">${esc([s.plate, s.driver].filter(Boolean).join(' · '))}</div></td>
         <td>${tracking(s)}</td><td>${s.orders.map((o) => `<div>PICK-${o.no}${o.refDoc ? ` ${esc(o.refDoc)}` : ''} <span class="muted">${esc(o.recipient)} · ${fmt(o.packages)} ชิ้น</span></div>`).join('')}</td>
-        <td class="do">${printLink('note', s.id, 'ใบส่งสินค้า')} <button type="button" class="ghost" data-truck="${s.id}">แก้ไข</button> <button type="button" class="danger need-manager" data-unship="${s.id}">ยกเลิก</button></td></tr>`))}</section>
+        <td class="do">${printLink('note', s.id, 'ใบส่งสินค้า')} <button type="button" class="ghost" data-need="ship" data-truck="${s.id}">แก้ไข</button> <button type="button" class="danger" data-need="ship_manage" data-unship="${s.id}">ยกเลิก</button></td></tr>`))}</section>
     <details class="block" ${notShipped.length ? '' : 'hidden'}><summary>ไม่ต้องส่ง ${notShipped.length} ใบ</summary>
       ${table(['ใบเบิก', 'ของที่หยิบมา', 'โดย', ''], notShipped.map((o) => `<tr>${doc(o)}<td class="goods">${goods(o)}</td><td>${esc(o.updatedBy)}<div class="muted small">${when(o.updatedAt)}</div></td>
-        <td class="do"><button type="button" class="ghost" data-unskip="${o.id}">นำกลับมาแพ็ก</button></td></tr>`))}</details>`;
+        <td class="do"><button type="button" class="ghost" data-need="ship" data-unskip="${o.id}">นำกลับมาแพ็ก</button></td></tr>`))}</details>`;
   drawChosen();
 }
 function tracking(s) {
-  if (!s.trackingNo) return `<button type="button" class="ghost add-tracking" data-truck="${s.id}">ใส่เลขติดตาม</button>`;
+  if (!s.trackingNo) return `<button type="button" class="ghost add-tracking" data-need="ship" data-truck="${s.id}">ใส่เลขติดตาม</button>`;
   if (!s.trackingUrl) return esc(s.trackingNo);
   return `<a target="_blank" rel="noopener noreferrer" href="${esc(s.trackingUrl.replaceAll('{no}', encodeURIComponent(s.trackingNo)))}">${esc(s.trackingNo)}</a>`;
 }
@@ -316,14 +316,14 @@ function openCarriers() {
   const draw = (error = '') => {
     dialog.querySelector('form').innerHTML = `<h2>ขนส่ง</h2>
       <div class="rows"><table><tbody>${state.carriers.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.active ? '' : ' <span class="chip">เลิกใช้</span>'}<div class="muted small">${[c.phone && `โทร ${esc(c.phone)}`, c.trackingUrl && 'มีลิงก์ติดตาม'].filter(Boolean).join(' · ')}</div></td>
-        <td class="num">${state.manager ? `<button type="button" class="ghost" data-edit="${c.id}">แก้ไข</button>` : ''}</td></tr>`).join('') || '<tr><td class="muted">ยังไม่มีขนส่ง</td></tr>'}</tbody></table></div>
-      ${state.manager ? `<h3>${editing ? `แก้ไข ${esc(editing.name)}` : 'เพิ่มขนส่ง'}</h3>
+        <td class="num">${can('ship_manage') ? `<button type="button" class="ghost" data-edit="${c.id}">แก้ไข</button>` : ''}</td></tr>`).join('') || '<tr><td class="muted">ยังไม่มีขนส่ง</td></tr>'}</tbody></table></div>
+      ${can('ship_manage') ? `<h3>${editing ? `แก้ไข ${esc(editing.name)}` : 'เพิ่มขนส่ง'}</h3>
       <div class="row"><label>ชื่อ <input name="name" required maxlength="120" value="${esc(editing?.name)}"></label><label>เบอร์โทร <input name="phone" type="tel" maxlength="60" value="${esc(editing?.phone)}"></label></div>
       <label>ลิงก์ติดตามพัสดุ <input name="trackingUrl" maxlength="300" placeholder="ไม่บังคับ เช่น https://ขนส่ง/track?no={no}" value="${esc(editing?.trackingUrl)}"></label>
       <p class="muted small plain">ใส่ {no} ตรงที่เป็นเลขติดตาม ถ้าขนส่งไม่มีเว็บติดตาม ให้เว้นว่าง</p>
       ${editing ? `<label class="check"><input type="checkbox" name="active" ${editing.active ? 'checked' : ''}> ยังใช้งานอยู่</label>` : ''}` : '<p class="muted">หัวหน้าคลังเพิ่มและแก้ไขขนส่งได้</p>'}
       <p class="msg err" role="alert">${esc(error)}</p>
-      <div class="dialog-actions"><button type="button" class="ghost" data-close>ปิด</button>${state.manager ? `${editing ? '<button type="button" class="ghost" data-edit="">เพิ่มรายใหม่</button>' : ''}<button>${editing ? 'บันทึก' : 'เพิ่ม'}</button>` : ''}</div>`;
+      <div class="dialog-actions"><button type="button" class="ghost" data-close>ปิด</button>${can('ship_manage') ? `${editing ? '<button type="button" class="ghost" data-edit="">เพิ่มรายใหม่</button>' : ''}<button>${editing ? 'บันทึก' : 'เพิ่ม'}</button>` : ''}</div>`;
   };
   const dialog = openDialog('', async (f) => {
     const carrier = { name: f.elements.name.value, phone: f.elements.phone.value, trackingUrl: f.elements.trackingUrl.value, active: f.elements.active?.checked };
@@ -372,7 +372,6 @@ const page = await openPage('shipping', { beforeLeave: async () => { if (dirty()
 if (page && !page.warehouse) say('บริษัทนี้ยังไม่มีคลังสินค้า เพิ่มคลังในหน้าคลังสินค้าก่อน', false);
 else if (page) {
   state.warehouse = page.warehouse;
-  state.manager = ['manager', 'admin'].includes(page.me.company.role);
   attempt(async () => {
     state.products = await api('/api/products');
     await reload();

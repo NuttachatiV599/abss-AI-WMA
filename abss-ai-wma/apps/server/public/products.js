@@ -20,7 +20,7 @@ function render() {
   $('#none').hidden = products.length > 0;
   $('#filter').hidden = products.length === 0;
   $('#count').textContent = products.length === 0 ? '' : words.length ? `พบ ${fmt(found.length)} จาก ${fmt(products.length)} รายการ` : `${fmt(products.length)} รายการ`;
-  $('#list').innerHTML = found.length === 0 ? '' : `<thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>หน่วยนับ</th><th>กว้าง × ลึก × สูง (มม.)</th><th class="num">หนัก (กก.)</th><th>บาร์โค้ด</th><th class="num">คงเหลือทุกคลัง</th><th class="need-manager"></th></tr></thead>
+  $('#list').innerHTML = found.length === 0 ? '' : `<thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>หน่วยนับ</th><th>กว้าง × ลึก × สูง (มม.)</th><th class="num">หนัก (กก.)</th><th>บาร์โค้ด</th><th class="num">คงเหลือทุกคลัง</th><th data-need="products"></th></tr></thead>
     <tbody>${found.slice(0, SHOWN).map((p) => `<tr>
       <td class="sku">${esc(p.sku)}</td>
       <td class="name">${esc(p.name)}<div class="small">${p.category ? `<span class="chip">${esc(p.category)}</span>` : ''}${p.lot_control ? '<span class="chip">คุม Lot</span>' : ''}${p.expiry_control ? '<span class="chip">คุมวันหมดอายุ</span>' : ''}</div></td>
@@ -29,7 +29,7 @@ function render() {
       <td class="num">${p.weight_kg ? Number(p.weight_kg).toLocaleString('th-TH', { maximumFractionDigits: 3 }) : '–'}</td>
       <td>${esc(p.barcode ?? '–')}</td>
       <td class="num">${p.on_hand ? `${fmt(p.on_hand)} ${esc(p.base_uom)}` : '–'}</td>
-      <td class="need-manager"><button type="button" class="ghost" data-edit="${p.id}" aria-label="แก้ไข ${esc(p.sku)}">แก้ไข</button></td></tr>`).join('')}</tbody>
+      <td data-need="products"><button type="button" class="ghost" data-edit="${p.id}" aria-label="แก้ไข ${esc(p.sku)}">แก้ไข</button></td></tr>`).join('')}</tbody>
     ${found.length > SHOWN ? `<tfoot><tr><td colspan="8" class="muted">แสดง ${SHOWN} รายการแรก พิมพ์ค้นหาเพื่อดูรายการอื่น</td></tr></tfoot>` : ''}`;
 }
 

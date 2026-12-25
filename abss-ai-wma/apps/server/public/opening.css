@@ -1,6 +1,5 @@
 /* Opening stock. Colours come from style.css. */
 .steps { display: grid; gap: 6px; width: fit-content; margin: 8px auto 20px; padding-left: 20px; text-align: left; }
-.can-manage #start .wait { display: none; }
 
 .progress { margin-bottom: 16px; padding: 16px 20px; }
 .progress-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

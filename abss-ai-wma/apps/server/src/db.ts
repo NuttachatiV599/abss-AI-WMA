@@ -4,6 +4,7 @@
 // Where the connection comes from is the host's business: a pg.Pool on Node, a Hyperdrive client on Workers.
 
 import pg from 'pg';
+import { rightsOf, type RoleName as Role } from '../public/roles.js';
 
 // numeric → number (quantities are far below 2^53)
 pg.types.setTypeParser(1700, (v) => Number(v));
@@ -15,11 +16,10 @@ export type Tx = Pick<pg.PoolClient, 'query'>;
 /** A connection for one request; `release` hands it back (to the pool, or closes it). */
 export type Connect = () => Promise<{ tx: Tx; release: () => void | Promise<void> }>;
 
-export const ROLES = ['viewer', 'operator', 'manager', 'admin'] as const;
-export type Role = (typeof ROLES)[number];
-export const atLeast = (role: Role, need: Role) => ROLES.indexOf(role) >= ROLES.indexOf(need);
+export type { Role };
 
-export interface Company { id: string; code: string; name: string; role: Role }
+/** `rights`: what this person may do here, by their role and their own ticks (public/roles.js). */
+export interface Company { id: string; code: string; name: string; role: Role; rights: string[] }
 
 /** The person behind the request. `userId` is null when the email is not registered in AWM. */
 export interface Login {
@@ -47,7 +47,7 @@ export async function withLogin<T>(connect: Connect, email: string, wantedCompan
     const rows = (await tx.query('SELECT * FROM login($1)', [email])).rows;
     const first = rows[0];
     const companies: Company[] = rows.filter((r) => r.tenant_id)
-      .map((r) => ({ id: r.tenant_id, code: r.tenant_code, name: r.tenant_name, role: r.role }));
+      .map((r) => ({ id: r.tenant_id, code: r.tenant_code, name: r.tenant_name, role: r.role, rights: rightsOf(r) }));
     const company = (wantedCompany && companies.find((c) => c.id === wantedCompany)) || companies[0] || null;
     const login: Login = {
       email, userId: first?.user_id ?? null, displayName: first?.display_name ?? null,

@@ -57,7 +57,7 @@ export function orderPanel(stage) {
       ${rounds.length ? `<h3>รอบหยิบ แยกตามโซน</h3><div class="source">${zoneButtons(rounds, 'ghost')}</div>` : ''}
       ${orders.length ? `<h3>รอหยิบ ${orders.length} ใบ</h3><div class="source">${orders.map((o) => `<button type="button" class="ghost" data-open="${o.id}"><b>PICK-${o.no}</b>${o.refDoc ? ` · ${esc(o.refDoc)}` : ''}<div class="muted small">${o.lines.length} รายการ: ${esc(o.lines.slice(0, 3).map((l) => `${l.sku} ${fmt(l.qty)} ${l.uom}`).join(', '))}${o.lines.length > 3 ? ' …' : ''}</div></button>`).join('')}</div>`
         : `<p class="muted">${rounds.length ? 'ไม่มีใบเบิกอื่นที่รอหยิบ' : 'ไม่มีใบเบิกที่รอหยิบ'}</p>`}
-      <div class="actions"><a class="button" href="${pageUrl('/orders.html', warehouse)}#new">+ สร้างใบเบิก</a></div>`;
+      <div class="actions" data-need="orders"><a class="button" href="${pageUrl('/orders.html', warehouse)}#new">+ สร้างใบเบิก</a></div>`;
   }
 
   // ───────────────────────── one order, or one zone of a round ─────────────────────────
@@ -77,7 +77,7 @@ export function orderPanel(stage) {
         <button type="button" class="ghost" data-list>งานอื่น</button></div>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}${order ? '' : pickerNote(plan)}
       ${short.length ? `<div class="short" role="alert"><b>สต็อกไม่พอ ยังยืนยันไม่ได้</b><ul>${short.map((s) => `<li>${esc(s.sku)}${s.lotNo ? ` Lot ${esc(s.lotNo)}` : ''} มี ${fmt(s.found)} จาก ${fmt(s.wanted)} ${esc(s.uom)}</li>`).join('')}</ul>
-        <a href="${pageUrl('/orders.html', warehouse)}#edit=${order.id}">แก้ใบเบิก</a></div>` : ''}
+        <a data-need="orders" href="${pageUrl('/orders.html', warehouse)}#edit=${order.id}">แก้ใบเบิก</a></div>` : ''}
       ${stops.length ? `${inFrontTotal(stops)}<h3>เดินหยิบตามลำดับนี้</h3><ol class="stops">${stops.map((s, i) => `<li class="${s.done ? 'done' : ''}">
         <label class="stop"><input type="checkbox" data-tick="${i}" ${s.done ? 'checked' : ''} aria-label="หยิบจาก ${esc(s.code)} แล้ว"><span class="no">${i + 1}</span></label>
         <div class="stop-body"><button type="button" class="link" data-look="${s.locationId}" title="ดูช่องนี้บน 3D">${esc(s.code)}</button>${inFrontNote(s, moved[i])}

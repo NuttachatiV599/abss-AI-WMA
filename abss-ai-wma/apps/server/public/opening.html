@@ -26,7 +26,7 @@
         <li><b>เดินนับจริง</b> ใส่ยอดที่นับได้ทีละช่อง ใช้มือถือได้</li>
         <li><b>ยืนยันยอด</b> ยอดที่นับได้จึงเป็นสต็อกในระบบ</li>
       </ol>
-      <button type="button" class="need-manager" data-import>นำเข้าจาก Excel</button>
+      <button type="button" data-need="count_manage" data-import>นำเข้าจาก Excel</button>
       <p class="wait">หัวหน้าคลังเป็นคนนำเข้าไฟล์ แล้วรายการที่ต้องนับจะขึ้นที่นี่</p>
     </section>
 
@@ -34,7 +34,7 @@
       <div class="card progress">
         <div class="progress-head">
           <div><b id="done"></b> <span id="about" class="muted small"></span></div>
-          <button type="button" id="confirm" class="need-manager">ยืนยันยอด</button>
+          <button type="button" id="confirm" data-need="count_manage">ยืนยันยอด</button>
         </div>
         <div class="meter full"><i id="bar"></i></div>
         <div id="filters" class="filters" role="group" aria-label="แสดงเฉพาะ"></div>
@@ -44,9 +44,9 @@
           <input id="filter" type="search" placeholder="ค้นหาช่อง, SKU, ชื่อ หรือ Lot" aria-label="ค้นหาในใบนับ">
         </div>
         <div class="page-actions">
-          <button type="button" id="found" class="ghost">+ พบของนอกไฟล์</button>
-          <button type="button" class="ghost need-manager" data-import>นำเข้าเพิ่ม</button>
-          <button type="button" id="cancel" class="ghost need-manager">ยกเลิกใบนับ</button>
+          <button type="button" id="found" class="ghost" data-need="count">+ พบของนอกไฟล์</button>
+          <button type="button" class="ghost" data-need="count_manage" data-import>นำเข้าเพิ่ม</button>
+          <button type="button" id="cancel" class="ghost" data-need="count_manage">ยกเลิกใบนับ</button>
         </div>
       </div>
       <div class="table-wrap"><table id="lines"></table></div>

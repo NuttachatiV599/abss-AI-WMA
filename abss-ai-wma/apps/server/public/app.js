@@ -10,7 +10,7 @@ import { openDecision } from './quality-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
-import { gate, markCurrent, openPage } from './shell.js';
+import { can, gate, markCurrent, openPage } from './shell.js';
 import { openForm, pageUrl, sameSite } from './warehouses.js';
 
 const COLORS = { empty: 0xcfd5df, partial: 0xf0b44c, full: 0x2b59c3, over: 0xc2372f, unknown: 0x9aa3b5, found: 0x16a34a, frame: 0x8a93a6, blocked: 0xc2372f, moveFirst: 0x8b3fd9 };
@@ -299,22 +299,22 @@ async function select(id) {
     </dl>
     <h3>สินค้าในช่อง</h3>
     ${d.stock.length ? `<table><thead><tr><th>SKU</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}${s.stock_status === 'good' ? '' : `<div>${conditionChip(s.stock_status)}</div>`}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}${s.qty_reserved > 0 ? `<div class="muted small">จองให้รอบหยิบ ${fmt(s.qty_reserved)}</div>` : ''}<div><button type="button" class="link small need-manager" data-adjust="${s.id}">ปรับยอด</button></div><div><button type="button" class="link small need-manager" data-decide="${s.id}">${s.stock_status === 'good' ? 'กักของ' : 'ผลตรวจ'}</button></div></td></tr>`).join('')}
+      ${d.stock.map((s) => `<tr><td title="${esc(s.name)}">${esc(s.sku)}${s.stock_status === 'good' ? '' : `<div>${conditionChip(s.stock_status)}</div>`}</td><td>${esc(s.lot_no || '–')}<div class="muted small">รับ ${day(s.received_at)}</div></td><td>${s.expiry_date ?? '–'}</td><td class="num">${fmt(s.qty)} ${s.base_uom}${s.qty_reserved > 0 ? `<div class="muted small">จองให้รอบหยิบ ${fmt(s.qty_reserved)}</div>` : ''}<div><button type="button" class="link small" data-need="adjust" data-adjust="${s.id}">ปรับยอด</button></div><div><button type="button" class="link small" data-need="quality" data-decide="${s.id}">${s.stock_status === 'good' ? 'กักของ' : 'ผลตรวจ'}</button></div></td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">ว่าง</p>'}
     <div class="actions">
-      <button data-act="receive" class="need-operator">รับเข้าช่องนี้</button>
-      ${d.stock.some((s) => s.stock_status === 'good') ? '<button data-act="pick" class="need-operator">เบิกจากช่องนี้</button><button data-act="transfer" class="need-operator">โอนจากช่องนี้</button>' : ''}
-      ${['active', 'blocked'].includes(d.status) ? '<button data-act="edit" class="need-manager">แก้ขนาด แบ่ง รวม</button>' : ''}
-      <button data-act="block" class="need-manager">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
-      <a class="button ghost need-operator" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(d.code)}">พิมพ์ป้าย</a>
-      <a class="button ghost need-manager" href="${pageUrl('/layout.html', state.warehouse)}&cell=${d.zone_code}.${d.row_no}.${d.bay_no}.${d.level_no}">ย้ายหรือลบช่องนี้ในผัง</a>
+      <button data-act="receive" data-need="receive">รับเข้าช่องนี้</button>
+      ${d.stock.some((s) => s.stock_status === 'good') ? '<button data-act="pick" data-need="pick">เบิกจากช่องนี้</button><button data-act="transfer" data-need="transfer">โอนจากช่องนี้</button>' : ''}
+      ${['active', 'blocked'].includes(d.status) ? '<button data-act="edit" data-need="layout">แก้ขนาด แบ่ง รวม</button>' : ''}
+      <button data-act="block" data-need="layout">${d.status === 'blocked' ? 'เปิดใช้ช่อง' : 'ปิดช่องชั่วคราว'}</button>
+      <a class="button ghost" data-need="receive pick transfer count layout" href="${pageUrl('/labels.html', state.warehouse)}&cell=${encodeURIComponent(d.code)}">พิมพ์ป้าย</a>
+      <a class="button ghost" data-need="layout" href="${pageUrl('/layout.html', state.warehouse)}&cell=${d.zone_code}.${d.row_no}.${d.bay_no}.${d.level_no}">ย้ายหรือลบช่องนี้ในผัง</a>
     </div>
     <p class="msg" id="detail-msg" role="status"></p>
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
       ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.from_status && h.to_status && h.from_status !== h.to_status ? `<div class="muted small">${HELD_TH[h.from_status] ?? 'ใช้ได้'} → ${HELD_TH[h.to_status] ?? 'ใช้ได้'}</div>` : ''}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}${h.other_warehouse ? `<div class="muted small">${h.direction === 'in' ? 'จาก' : 'ไป'} ${esc(h.other_warehouse)} ${esc(h.other_code)}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.movement_type === 'status' ? '' : h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
     </tbody></table>` : ''}
     ${editsHtml(d.edits)}
-    <p class="need-manager"><a href="/history.html?q=${encodeURIComponent(d.code)}&warehouseId=${state.warehouse.id}">ดูประวัติทั้งหมดของช่องนี้</a></p>`;
+    <p data-need="history"><a href="/history.html?q=${encodeURIComponent(d.code)}&warehouseId=${state.warehouse.id}">ดูประวัติทั้งหมดของช่องนี้</a></p>`;
 
   const changed = async (text) => {
     await reload();
@@ -734,8 +734,9 @@ const orders = orderPanel({
 
 // ───────────────────────── tabs + boot ─────────────────────────
 // Each tab has its own address (#cell, #move, #order), so links can open any of them.
+const MOVES = ['receive', 'pick', 'transfer'];
 function showTab(name) {
-  if (!['move', 'order'].includes(name) || !document.body.classList.contains('can-operate')) name = 'cell';
+  if (!(name === 'move' && can(...MOVES)) && !(name === 'order' && can('pick'))) name = 'cell';
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== `tab-${name}`;
   if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
@@ -760,12 +761,13 @@ async function reload() {
 function showEmpty(title, text, action) {
   const el = $('#empty');
   el.hidden = false;
-  el.innerHTML = `<h2>${esc(title)}</h2><p class="need-manager">${esc(text)}</p><div class="need-manager">${action}</div>`;
+  el.innerHTML = `<h2>${esc(title)}</h2><p data-need="layout">${esc(text)}</p><div data-need="layout">${action}</div>`;
 }
 
 async function boot() {
   const page = await openPage('twin');
   if (!page) return;
+  for (const o of [...moveForm.type.options]) if (!can(o.value)) o.remove(); // before the form is first drawn
   showTab(tabInUrl());
   state.warehouse = page.warehouse;
   state.products = await api('/api/products');

@@ -2,7 +2,7 @@
 
 import { $, api, esc, fmt } from './common.js';
 import { KIND_TH, fieldsOf, itemText, sentenceOf, titleOf } from './history-text.js';
-import { openPage } from './shell.js';
+import { can, openPage } from './shell.js';
 import { toExcelDate, writeXlsx } from './spreadsheet.js';
 
 const DAYS_BACK = 7;
@@ -141,7 +141,7 @@ const page = await openPage('history');
 if (page) {
   state.warehouses = page.warehouses;
   const asked = new URLSearchParams(location.search);
-  const kinds = Object.entries(KIND_TH).filter(([k]) => k !== 'people' || page.me.company.role === 'admin');
+  const kinds = Object.entries(KIND_TH).filter(([k]) => k !== 'people' || can('people'));
   form.elements.kind.innerHTML = `<option value="">ทุกเรื่อง</option>${kinds.map(([k, text]) => `<option value="${k}">${text}</option>`).join('')}`;
   form.elements.warehouseId.innerHTML = `<option value="">ทุกคลัง</option>${page.warehouses.map((w) => `<option value="${w.id}">${esc(`${w.code} · ${w.name}`)}</option>`).join('')}`;
   const now = Date.now();

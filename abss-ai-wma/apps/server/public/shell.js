@@ -3,24 +3,25 @@
 // A page is an HTML file with <aside id="side" class="side">, <header class="bar"> with its <h1> and own
 // tools, and <main>. Its script starts with `await openPage('<id in NAV>')`. To add a page: add its line to NAV.
 
-import { $, api, esc, COMPANY_KEY, ROLES, ROLE_TH } from './common.js';
+import { $, api, esc, COMPANY_KEY } from './common.js';
 import { forgetCopies, keepCopies } from './offline-copy.js';
+import { ROLE_TH, nameOf } from './roles.js';
 import { chooseWarehouse, showSwitcher } from './warehouses.js';
 
-// `role` is the lowest role that sees the item and may open the page; the API checks again on every request.
+// `need`: any one of these rights (roles.js) shows the item and opens the page; the API checks again on every request.
 const NAV = [
   { title: 'งานคลัง', items: [
     { id: 'twin', href: '/#cell', label: 'คลัง 3D', icon: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>' },
     { id: 'phone', href: '/phone.html', label: 'สแกนด้วยมือถือ', icon: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 8v5M12 8v5M14 8v5M11 18.5h2"/>' },
-    { id: 'move', href: '/#move', label: 'รับ / เบิก / โอน', role: 'operator', icon: '<path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/>' },
-    { id: 'purchases', href: '/purchases.html', label: 'ใบสั่งซื้อ / รับเข้า', role: 'operator', icon: '<path d="M2.5 6.5h11v10h-11zM13.5 10h4l4 3.5v3h-8z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>' },
-    { id: 'quality', href: '/quality.html', label: 'ตรวจ QC', role: 'operator', icon: '<circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3M8 11.2l2.2 2.2 3.8-4.2"/>' },
-    { id: 'orders', href: '/orders.html', label: 'ใบเบิก', role: 'operator', icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h4"/>' },
-    { id: 'shipping', href: '/shipping.html', label: 'แพ็ก / จัดส่ง', role: 'operator', icon: '<path d="M3.5 8 12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8 12 12l8.5-4M12 12v8.5M7.7 6l8.5 4v3.5"/>' },
-    { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
-    { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', role: 'operator', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
-    { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', role: 'operator', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
-    { id: 'counts', href: '/counts.html', label: 'นับสต็อก', role: 'operator', icon: '<path d="M20 11.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path d="M8 9h8M8 13h4"/><circle cx="17" cy="17" r="3.2"/><path d="m19.4 19.4 2.1 2.1"/>' },
+    { id: 'move', href: '/#move', label: 'รับ / เบิก / โอน', need: 'receive pick transfer', icon: '<path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/>' },
+    { id: 'purchases', href: '/purchases.html', label: 'ใบสั่งซื้อ / รับเข้า', need: 'receive purchases', icon: '<path d="M2.5 6.5h11v10h-11zM13.5 10h4l4 3.5v3h-8z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>' },
+    { id: 'quality', href: '/quality.html', label: 'ตรวจ QC', need: 'receive quality', icon: '<circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3M8 11.2l2.2 2.2 3.8-4.2"/>' },
+    { id: 'orders', href: '/orders.html', label: 'ใบเบิก', need: 'pick orders', icon: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h4"/>' },
+    { id: 'shipping', href: '/shipping.html', label: 'แพ็ก / จัดส่ง', need: 'ship ship_manage', icon: '<path d="M3.5 8 12 4l8.5 4v8.5L12 20.5l-8.5-4z"/><path d="M3.5 8 12 12l8.5-4M12 12v8.5M7.7 6l8.5 4v3.5"/>' },
+    { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', need: 'layout', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
+    { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', need: 'receive pick transfer count layout', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
+    { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', need: 'count count_manage', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
+    { id: 'counts', href: '/counts.html', label: 'นับสต็อก', need: 'count count_manage', icon: '<path d="M20 11.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path d="M8 9h8M8 13h4"/><circle cx="17" cy="17" r="3.2"/><path d="m19.4 19.4 2.1 2.1"/>' },
     { id: 'backup', href: '/backup.html', label: 'แผนสำรอง', icon: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6z"/><path d="M12 8v4.5M12 15.8v.2"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [
@@ -29,8 +30,8 @@ const NAV = [
     { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
   ] },
   { title: 'ตรวจสอบและตั้งค่า', items: [
-    { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', role: 'manager', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
-    { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', role: 'admin', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
+    { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', need: 'history', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
+    { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', need: 'people', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];
 const icon = (paths) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -39,7 +40,7 @@ const CLOSE = '<path d="m6 6 12 12M18 6 6 18"/>';
 const LOGOUT = '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>';
 
 const RAIL_KEY = 'awm.rail';
-const RANK_KEY = 'awm.rank'; // only so the menu does not flicker between pages
+const RIGHTS_KEY = 'awm.rights'; // only so the menu does not flicker between pages
 const drawer = matchMedia('(max-width: 900px)');
 
 /**
@@ -53,8 +54,8 @@ export async function openPage(id, { beforeLeave = async () => {}, onUnreachable
     const me = await signIn();
     if (!me) return null;
     showMe(me, beforeLeave);
-    const { role } = NAV.flatMap((g) => g.items).find((i) => i.id === id);
-    if (role && rankOf(me.company.role) < rankOf(role)) return gate('เปิดหน้านี้ไม่ได้', `ต้องเป็น${ROLE_TH[role]}ขึ้นไป`, me), null;
+    const need = NAV.flatMap((g) => g.items).find((i) => i.id === id).need?.split(' ');
+    if (need && !can(...need)) return gate('เปิดหน้านี้ไม่ได้', `บัญชีนี้ไม่มีสิทธิ์ ${need.map((n) => `“${nameOf(n)}”`).join(' หรือ ')} ให้ผู้ดูแลระบบเปิดให้`, me), null;
     const warehouses = await api('/api/warehouses');
     const warehouse = chooseWarehouse(warehouses, me);
     if (warehouse) for (const a of document.querySelectorAll('#side a[href^="/"]')) a.search = `?warehouse=${warehouse.id}`;
@@ -90,27 +91,36 @@ async function signIn() {
   let me;
   try { me = await api('/api/me'); } catch (e) {
     if (unreachable(e)) throw e;
-    setRank(-1);
+    setRights(null);
     return gate('เข้าสู่ระบบไม่สำเร็จ', e.status === 401 ? 'กรุณาเปิดผ่านลิงก์ที่มีการ login (Cloudflare Access) อีกครั้ง' : e.message), null;
   }
   if (me.userId && me.company) return me;
-  setRank(-1);
+  setRights(null);
   gate(...(me.userId
     ? ['ยังไม่ได้อยู่ในบริษัทใด', 'แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้']
     : ['ยังไม่มีสิทธิ์ใช้งาน', 'บัญชีนี้ login ได้แล้ว แต่ยังไม่ได้ถูกเพิ่มเข้าบริษัทใน AWM แจ้งผู้ดูแลระบบของบริษัทให้เพิ่มอีเมลนี้']), me);
   return null;
 }
 
-// ───────────────────────── roles ─────────────────────────
-const rankOf = (role) => ROLES.indexOf(role);
-function setRank(rank) {
-  ['view', 'operate', 'manage', 'admin'].forEach((can, i) => document.body.classList.toggle(`can-${can}`, rank >= i));
-  localStorage.setItem(RANK_KEY, rank);
-}
+// ───────────────────────── rights ─────────────────────────
+let held = [];
+const opened = new CSSStyleSheet();
+document.adoptedStyleSheets.push(opened);
+/** Whether the person has any one of these rights. For what is only shown or hidden, write data-need="a b" in the HTML instead. */
+export const can = (...rights) => rights.some((r) => held.includes(r));
 
-/** The company and the person in the side menu, and what their role lets them see. */
+/** null = nobody is signed in: everything with a data-need is hidden. */
+function setRights(rights) {
+  held = rights ?? [];
+  opened.replaceSync(`[data-need]${held.map((r) => `:not([data-need~="${r}"])`).join('')} { display: none !important; }`);
+  document.body.classList.toggle('knows-rights', rights !== null);
+  localStorage.setItem(RIGHTS_KEY, JSON.stringify(rights));
+}
+const lastRights = () => { try { const r = JSON.parse(localStorage.getItem(RIGHTS_KEY)); return Array.isArray(r) ? r : null; } catch { return null; } };
+
+/** The company and the person in the side menu, and what their rights let them see. */
 export function showMe(me, beforeLeave = async () => {}) {
-  setRank(rankOf(me.company.role));
+  setRights(me.company.rights);
   localStorage.setItem(COMPANY_KEY, me.company.id);
   const company = $('#company');
   company.innerHTML = me.companies.length > 1
@@ -130,12 +140,12 @@ export function showMe(me, beforeLeave = async () => {}) {
 
 // ───────────────────────── the menu ─────────────────────────
 function drawFrame(id, beforeLeave) {
-  setRank(Number(localStorage.getItem(RANK_KEY) ?? -1));
+  setRights(lastRights());
   const item = (i) => {
     const [path, hash] = i.href.split('#');
     // on its own page the item only changes the tab, so the address keeps its ?warehouse=
     const href = path === location.pathname && hash ? `#${hash}` : i.href;
-    return `<li class="${i.role ? `need-${i.role}` : ''}"><a href="${href}" data-page="${i.id}" title="${i.label}">${icon(i.icon)}<span>${i.label}</span></a></li>`;
+    return `<li ${i.need ? `data-need="${i.need}"` : ''}><a href="${href}" data-page="${i.id}" title="${i.label}">${icon(i.icon)}<span>${i.label}</span></a></li>`;
   };
   $('#side').innerHTML = `
     <div class="side-head">
@@ -143,8 +153,8 @@ function drawFrame(id, beforeLeave) {
       <button type="button" class="icon-button" id="menu-close" aria-label="ปิดเมนู">${icon(CLOSE)}</button>
     </div>
     <div id="company" class="company"></div>
-    <nav aria-label="เมนูหลัก">${NAV.map((g) => `
-      <section class="${g.items.every((i) => i.role) ? `need-${g.items[0].role}` : ''}"><h2>${g.title}</h2><ul>${g.items.map(item).join('')}</ul></section>`).join('')}
+    <nav aria-label="เมนูหลัก" data-need="view">${NAV.map((g) => `
+      <section ${g.items.every((i) => i.need) ? `data-need="${g.items.map((i) => i.need).join(' ')}"` : ''}><h2>${g.title}</h2><ul>${g.items.map(item).join('')}</ul></section>`).join('')}
     </nav>
     <div id="me" class="me"></div>`;
   $('.bar').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-button" id="menu" aria-controls="side" aria-label="เมนู">${icon(MENU)}</button>`);
