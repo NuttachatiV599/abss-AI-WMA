@@ -86,6 +86,7 @@ function buildScene(data) {
   world.add(new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0xd6dbe3 })));
 
   for (const area of data.areas) drawArea(area);
+  $('#legend-antenna').hidden = !data.areas.some((a) => a.kind === 'antenna');
 
   for (const loc of data.locations) {
     const w = loc.width_mm / 1000, d = loc.depth_mm / 1000, h = loc.height_mm / 1000;
@@ -139,7 +140,8 @@ function setFill(fill, cellHeight, ratio) {
   fill.position.y = -cellHeight * 0.48 + fill.scale.y / 2;
 }
 
-// Floor markings from the published layout: zone tape as a red outline, aisles as a pale strip.
+// From the published layout: zone tape as a red outline, aisles as a pale strip, structures as pale blocks to look
+// through, and RFID antennas as red plates at the height they hang.
 const TAPE_M = 0.08;
 function drawArea(area) {
   const w = area.width_mm / 1000, l = area.length_mm / 1000;
@@ -150,6 +152,14 @@ function drawArea(area) {
     m.position.set(x, y, z);
     world.add(m);
   };
+  const block = (h, y, material) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), material);
+    m.position.set(cx, y, cz);
+    world.add(m);
+  };
+  const height = area.height_mm / 1000;
+  if (area.kind === 'structure') return block(Math.max(height, 0.02), Math.max(height, 0.02) / 2, new THREE.MeshStandardMaterial({ color: 0x9aa3b5, transparent: true, opacity: 0.3, depthWrite: false }));
+  if (area.kind === 'antenna') return block(0.04, height, new THREE.MeshBasicMaterial({ color: 0xe11d1d }));
   if (area.kind === 'aisle') return strip(w, l, cx, cz, 0xf7e7b4, 0.004);
   for (const side of [-1, 1]) {
     strip(w, TAPE_M, cx, cz + side * (l - TAPE_M) / 2, 0xd0342c, 0.008);

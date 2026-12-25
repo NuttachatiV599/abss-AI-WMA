@@ -66,7 +66,7 @@ body:not(.can-view) .side nav { visibility: hidden; }
 main { grid-area: main; min-height: 0; min-width: 0; }
 main.twin, main.editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
 
-.sw.first { background: var(--first); }
+.sw.first { background: var(--first); } .sw.antenna { background: #e11d1d; }
 
 /* a page of cards */
 main.page { overflow: auto; padding: 24px; }

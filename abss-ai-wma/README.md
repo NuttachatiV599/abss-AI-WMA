@@ -98,7 +98,8 @@ What the app does today:
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
-  draw aisles. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
+  draw aisles, machines, rooms and walls (a rack on one gets a warning), and the RFID antennas with the height they hang at (positions only: no reader is
+  connected; several over one point show as one mark with their number, and a second click goes to the next). **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
 - **Changing a published layout**: open the editor and edit; the published plan becomes the draft. Click a rack twice (or use the
@@ -111,6 +112,10 @@ What the app does today:
 - **Warehouses** (`/warehouses.html`): **+ เพิ่มคลัง** (หัวหน้าคลัง and up) asks for a code, a name and the floor size in metres, then
   opens the empty warehouse in the Layout Editor. Switch between warehouses in the top bar; `?warehouse=` in the URL is the
   one shown, and the last one used is remembered. The floor cannot shrink under racks in the published layout.
+
+- **A warehouse from a floor plan** (**นำเข้าผังจากไฟล์** on the same page, หัวหน้าคลัง and up; `src/plan-file.ts`): one JSON file with the floor, zones, templates and
+  rack positions becomes a warehouse with a draft, opened in the Layout Editor to be checked and published there. Until something is published, a corrected
+  file with the same warehouse code replaces the draft. A template the company already has must match the file. Customers' files stay out of this repo.
 
 - **Products** (`/products.html`; everyone looks, หัวหน้าคลัง and up edit): SKU, name, size, weight, base unit, pack units and barcodes, with
   stock across all warehouses. **นำเข้าจาก Excel** reads .xlsx or .csv in the browser, finds columns by their Thai or English
@@ -233,6 +238,7 @@ Each API request runs `SELECT set_config('app.tenant_id', $1, true)` at the star
 | Method | Path | Does |
 | --- | --- | --- |
 | GET · POST | `/api/warehouses` | Warehouses of the tenant; add one |
+| POST | `/api/warehouses/import` | `{ format: 'awm-plan-1', warehouse, zones, templates, areas, racks }`: a warehouse and its draft from one file, all or nothing |
 | PUT | `/api/warehouses/:id` | Change its code, name or floor size |
 | GET | `/api/warehouses/:id/scene` | Racks and live cells with fill level and 3D centre |
 | GET | `/api/warehouses/:id/search?q=` | X-Ray search |

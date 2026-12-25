@@ -7,6 +7,7 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .modes button[aria-pressed="true"], .card-rack[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .swatch { display: inline-block; width: 16px; height: 12px; margin-right: 8px; vertical-align: -1px; border-radius: 2px; }
 .swatch.zone { border: 2px solid #d0342c; } .swatch.aisle { background: #f7e7b4; border: 1px solid #d9bf6a; }
+.swatch.structure { background: #c9ced8; border: 1px solid #8a93a6; } .swatch.antenna { width: 12px; margin-inline: 2px 10px; background: #e11d1d; }
 .field { display: grid; gap: 4px; color: var(--muted); font-size: 13px; margin-top: 12px; }
 .small-btn { margin-top: 6px; padding: 3px 10px; font-size: 13px; }
 .card-rack { display: block; width: 100%; text-align: left; background: #fff; color: var(--ink); border-color: var(--line); margin-bottom: 8px; touch-action: none; white-space: normal; }
@@ -35,6 +36,8 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .aisle-shape { fill: #f7e7b4; stroke: #d9bf6a; }
 .zone-shape { fill: rgba(208, 52, 44, .035); stroke: #d0342c; }
 .zone-label { fill: #b22a23; font-weight: 600; } .aisle-label { fill: #7d6516; }
+.structure-shape { fill: #d8dce4; stroke: #8a93a6; } .structure-label { fill: #4a5264; }
+.antenna-shape { fill: #e11d1d; stroke: #fff; } .antenna-label { fill: #fff; font-weight: 700; }
 .rack-shape { fill: #dbe5fa; stroke: #2b59c3; }
 .rack-grab { fill: transparent; }
 .rack-outline { fill: none; stroke: #2b59c3; pointer-events: none; }
@@ -45,8 +48,9 @@ main.editor { grid-template-columns: 230px 1fr 330px; }
 .rack-label { fill: #17336f; font-weight: 700; }
 .warning .rack-cell { fill: #fbeccb; stroke: #dcb469; } .warning .rack-outline { stroke: #b7791f; }
 .error .rack-cell { fill: #f8d7d3; stroke: #e39a92; } .error .rack-outline { stroke: #c2372f; }
-.error .zone-shape, .error .aisle-shape { fill: #f8d7d3; stroke: #c2372f; }
-.selected .rack-outline, .selected .zone-shape, .selected .aisle-shape { stroke: #1d2433; }
+.warning .structure-shape { stroke: #b7791f; }
+.error .zone-shape, .error .aisle-shape, .error .structure-shape { fill: #f8d7d3; stroke: #c2372f; }
+.selected .rack-outline, .selected .zone-shape, .selected .aisle-shape, .selected .structure-shape, .selected .antenna-shape { stroke: #1d2433; }
 .handle { fill: #fff; stroke: #1d2433; }
 .ghost-shape { opacity: .6; pointer-events: none; }
 #plan text { pointer-events: none; font-family: inherit; }

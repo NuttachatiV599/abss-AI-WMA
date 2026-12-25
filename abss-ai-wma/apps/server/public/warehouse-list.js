@@ -1,6 +1,7 @@
 // Every warehouse of the company, with the way into its 3D view and its layout.
 
 import { $, esc, fmt } from './common.js';
+import { openPlanImport } from './plan-import.js';
 import { openPage } from './shell.js';
 import { drawFloor, openForm, pageUrl } from './warehouses.js';
 
@@ -23,5 +24,6 @@ function draw(warehouses) {
 }
 
 $('#add').addEventListener('click', () => openForm());
+$('#import').addEventListener('click', openPlanImport);
 const page = await openPage('warehouses');
 if (page) draw(page.warehouses);

@@ -1,4 +1,5 @@
-// AWM 2D Layout Editor: place racks on a grid, turn them, tape zones and aisles on the floor.
+// AWM 2D Layout Editor: place racks on a grid, turn them, tape zones and aisles on the floor, and mark what else is
+// on site: machines, rooms and walls (structures), and the RFID antennas above the goods.
 //
 // The page edits one document { racks, areas } in warehouse millimetres (x right, y up, origin at the floor
 // corner, as in the database). Every change is a new document: undo is the previous one, and the whole
@@ -17,6 +18,8 @@ const SAVE_DELAY = 600;
 const RETRY_DELAY = 5000;
 const MIN_AREA = 200;
 const HISTORY = 100;
+const ANTENNA_MM = 300;
+const HEIGHT_MM = { structure: 2500, antenna: 2000 }; // what a new one starts with
 
 const state = {
   warehouse: null, zones: [], templates: new Map(), uoms: [],
@@ -233,7 +236,8 @@ function rackName(r) {
   const [first, last] = [Math.min(...rows), Math.max(...rows)];
   return Number.isFinite(first) ? rowName(r, first) + (last > first ? ` ถึง ${two(r.rowNo + last - 1)}` : '') : rowName(r, 1);
 }
-const nameOf = (i) => (i.templateId ? `แถว ${rackName(i)}` : i.kind === 'zone' ? `เส้นโซน ${zoneOf(i.zoneId)?.code}` : i.name || 'ทางเดิน');
+const nameOf = (i) => (i.templateId ? `แถว ${rackName(i)}` : i.kind === 'zone' ? `เส้นโซน ${zoneOf(i.zoneId)?.code}` : i.name || KIND_TH[i.kind]);
+const KIND_TH = { zone: 'เส้นโซน', aisle: 'ทางเดิน', structure: 'สิ่งกีดขวาง', antenna: 'เสาอากาศ RFID' };
 const cellCount = (t, filter) => sum(gridOf(t, filter).filter((c) => c.present)
   .map((c) => t.cellOverrides.find((o) => o.bay === c.bay && o.level === c.level)?.positions ?? t.positionsPerCell));
 
@@ -329,9 +333,10 @@ function drawPlan() {
   const cls = (i) => `item ${level.get(i.id) ?? ''} ${i.id === state.selected ? 'selected' : ''}`;
   svg.innerHTML = [
     drawFloor(px),
-    ...doc.areas.filter((a) => a.kind === 'aisle').map((a) => drawArea(a, cls(a), px)),
+    ...['structure', 'aisle'].flatMap((kind) => doc.areas.filter((a) => a.kind === kind)).map((a) => drawArea(a, cls(a), px)),
     ...doc.areas.filter((a) => a.kind === 'zone').map((a) => drawArea(a, cls(a), px)),
     ...doc.racks.map((r) => drawRack(r, cls(r), px)),
+    ...antennaSpots(doc).map((spot) => drawAntennas(spot, cls, px)),
     state.ghost ? drawRack(state.ghost, 'ghost-shape', px) : '',
     drawHandles(px),
   ].join('');
@@ -360,14 +365,36 @@ function drawArea(a, cls, px) {
   const b = boxOf(a);
   const rect = `x="${b.x}" y="${sy(b.y + b.h)}" width="${b.w}" height="${b.h}"`;
   const zone = a.kind === 'zone' ? zoneOf(a.zoneId) : null;
-  const text = zone ? `${zone.code} · ${zone.name}` : a.name || 'ทางเดิน';
+  const text = zone ? `${zone.code} · ${zone.name}` : a.name || KIND_TH[a.kind];
   // A zone is grabbed by its tape, so dragging inside it still moves racks or the view.
   return zone
     ? `<g class="${cls}" data-id="${a.id}">
         <rect class="zone-shape" ${rect} stroke-width="3" pointer-events="none"/>
         <rect ${rect} fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"/>
         <text class="zone-label" x="${b.x + 6 * px}" y="${sy(b.y + b.h) - 6 * px}" font-size="${12 * px}">${esc(text)}</text></g>`
-    : `<g class="${cls}" data-id="${a.id}"><rect class="aisle-shape" ${rect}/>${boxText('aisle-label', text, b, 12 * px)}</g>`;
+    : `<g class="${cls}" data-id="${a.id}"><rect class="${a.kind}-shape" ${rect}/>${boxText(`${a.kind}-label`, text, b, 12 * px)}</g>`;
+}
+
+/** Antennas over the same point, one above the other on a shelf, are one mark on the plan. */
+function antennaSpots(doc) {
+  const spots = new Map();
+  for (const a of doc.areas.filter((x) => x.kind === 'antenna')) {
+    const key = `${a.posXMm + a.widthMm / 2},${a.posYMm + a.lengthMm / 2}`;
+    spots.set(key, [...(spots.get(key) ?? []), a]);
+  }
+  return [...spots.values()].map((spot) => spot.sort((a, b) => a.heightMm - b.heightMm));
+}
+/** The one selected is on top, so it is the one that moves; clicking again goes to the next one up. */
+function drawAntennas(spot, cls, px) {
+  const top = spot.find((a) => a.id === state.selected) ?? spot[0];
+  const next = spot[(spot.indexOf(top) + 1) % spot.length];
+  const b = boxOf(top);
+  const size = Math.max(b.w, 9 * px); // still visible when the whole warehouse is
+  const x = b.x + b.w / 2, y = sy(b.y + b.h / 2);
+  return `<g class="${cls(top)}" data-id="${top.id}" data-next="${next.id}">
+    <title>${esc(spot.map((a) => `${nameOf(a)} สูง ${fmt(a.heightMm / 1000)} ม.`).join('\n'))}</title>
+    <rect class="antenna-shape" x="${x - size / 2}" y="${y - size / 2}" width="${size}" height="${size}"/>
+    ${spot.length > 1 ? `<text class="antenna-label" x="${x}" y="${y}" font-size="${size * 0.8}" text-anchor="middle" dominant-baseline="central">${spot.length}</text>` : ''}</g>`;
 }
 
 function drawRack(r, cls, px) {
@@ -409,7 +436,7 @@ function boxText(cls, text, b, size) {
 
 function drawHandles(px) {
   const a = find(state.selected);
-  if (!a || a.templateId || state.mode.kind !== 'select') return '';
+  if (!a || a.templateId || a.kind === 'antenna' || state.mode.kind !== 'select') return '';
   const b = boxOf(a), s = 10 * px;
   return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) =>
     `<rect class="handle" data-handle="${i}${j}" x="${b.x + i * b.w - s / 2}" y="${sy(b.y + j * b.h) - s / 2}" width="${s}" height="${s}"
@@ -463,7 +490,8 @@ svg.addEventListener('pointerdown', (ev) => {
     // the second click on a rack picks a cell in it; so does Ctrl + click
     const again = state.selected === id;
     select(id);
-    state.drag = { ...start, kind: 'move', item: find(id), bay: again || ev.ctrlKey || ev.metaKey ? bay : undefined, more: ev.ctrlKey || ev.metaKey || ev.shiftKey };
+    const next = ev.target.closest('[data-next]')?.dataset.next;
+    state.drag = { ...start, kind: 'move', item: find(id), next: again && next !== id ? next : undefined, bay: again || ev.ctrlKey || ev.metaKey ? bay : undefined, more: ev.ctrlKey || ev.metaKey || ev.shiftKey };
     render();
   } else state.drag = { ...start, kind: 'pan', view: state.view, deselect: true };
 });
@@ -493,7 +521,7 @@ function follow(ev, p) {
     const at = ev.altKey ? { x: b.x + dx, y: b.y + dy } : snapBox({ ...b, x: b.x + dx, y: b.y + dy }, d.item.id);
     d.preview = replaceItem(state.doc, moveTo(d.item, at.x, at.y));
   }
-  if (d.kind === 'draw') d.preview = replaceItem(state.doc, areaBetween(d.from, p, d.id));
+  if (d.kind === 'draw') d.preview = replaceItem(state.doc, state.mode.area === 'antenna' ? antennaAt(p, d.id) : areaBetween(d.from, p, d.id));
   if (d.kind === 'resize') {
     const b = boxOf(d.item);
     const [i, j] = [...d.handle].map(Number);
@@ -516,8 +544,14 @@ window.addEventListener('pointerup', (ev) => {
   if (!d || d.pointerId !== ev.pointerId) return;
   state.drag = null;
   if (d.deselect && !d.moved) select(null);
+  if (d.next && !d.moved) select(d.next);
   if (d.bay && !d.moved) pickBay(d.item, d.bay, d.more);
-  if (d.kind === 'draw') {
+  if (d.kind === 'draw' && state.mode.area === 'antenna') {
+    // a click is enough; Shift keeps the tool for the next one
+    if (!d.moved) d.preview = replaceItem(state.doc, antennaAt(d.from, d.id));
+    if (!ev.shiftKey) setMode({ kind: 'select' });
+    select(d.id);
+  } else if (d.kind === 'draw') {
     setMode({ kind: 'select' });
     const area = d.preview && find(d.id, d.preview);
     if (!area || area.widthMm < MIN_AREA || area.lengthMm < MIN_AREA) return render();
@@ -535,7 +569,16 @@ const cornerBox = (a, b) => ({
 function areaBetween(a, b, id) {
   const on = (p) => ({ x: clamp(toGrid(p.x), 0, state.warehouse.width_mm), y: clamp(toGrid(p.y), 0, state.warehouse.length_mm) });
   const zone = state.mode.area === 'zone';
-  return { id, kind: state.mode.area, zoneId: zone ? $('#zone').value : null, name: '', ...cornerBox(on(a), on(b)) };
+  return { id, kind: state.mode.area, zoneId: zone ? $('#zone').value : null, name: '', heightMm: HEIGHT_MM[state.mode.area] ?? 0, ...cornerBox(on(a), on(b)) };
+}
+/** Centred on the grid point, inside the walls, and as high as the one placed before it. */
+function antennaAt(p, id) {
+  const on = (v, max) => clamp(toGrid(v) - ANTENNA_MM / 2, 0, max - ANTENNA_MM);
+  const last = state.doc.areas.findLast((a) => a.kind === 'antenna');
+  return {
+    id, kind: 'antenna', zoneId: null, name: '', heightMm: last?.heightMm ?? HEIGHT_MM.antenna,
+    posXMm: on(p.x, state.warehouse.width_mm), posYMm: on(p.y, state.warehouse.length_mm), widthMm: ANTENNA_MM, lengthMm: ANTENNA_MM,
+  };
 }
 
 function showCursor(ev, p) {
@@ -860,13 +903,21 @@ function pickBay(rack, bay, more) {
   state.picked = next;
 }
 
+const NAME_HINT = { aisle: 'ทางเดินหลัก', structure: 'เครื่องจักร 1', antenna: 'F1-A1' };
+const AREA_HINT = {
+  aisle: 'ทางเดินที่ชิดกองพื้น (ห่างไม่เกิน 60 ซม.) คือด้านที่เข้าหยิบ ระบบใช้บอกว่าต้องย้ายกองไหนก่อน',
+  structure: 'เครื่องจักร ห้อง หรือผนัง ระบบจะเตือนถ้าวางโครงทับ',
+  antenna: 'แสดงตำแหน่งติดตั้งเท่านั้น ยังไม่ได้รับข้อมูลจากเครื่องอ่าน RFID หลายตัวที่จุดเดียวกันเห็นเป็นจุดเดียวพร้อมจำนวน คลิกซ้ำเพื่อเลือกตัวถัดไป',
+};
 function areaForm(a) {
-  return `<h3>${a.kind === 'zone' ? 'เส้นโซน' : 'ทางเดิน'}</h3><form class="form" data-item="${a.id}">
+  const solid = a.kind === 'structure' || a.kind === 'antenna';
+  return `<h3>${KIND_TH[a.kind]}</h3><form class="form" data-item="${a.id}">
     ${a.kind === 'zone' ? `<label>โซน <select name="zoneId">${zoneOptions(a.zoneId)}</select></label>`
-      : `<label>ชื่อ <input name="name" maxlength="80" value="${esc(a.name)}" placeholder="ทางเดินหลัก"></label>
-        <p class="muted small">ทางเดินที่ชิดกองพื้น (ห่างไม่เกิน 60 ซม.) คือด้านที่เข้าหยิบ ระบบใช้บอกว่าต้องย้ายกองไหนก่อน</p>`}
+      : `<label>ชื่อ <input name="name" maxlength="80" value="${esc(a.name)}" placeholder="${NAME_HINT[a.kind]}"></label>
+        <p class="muted small">${AREA_HINT[a.kind]}</p>`}
     <div class="row">${number('boxX', 'ระยะจากซ้าย (มม.)', a.posXMm)}${number('boxY', 'ระยะจากล่าง (มม.)', a.posYMm)}</div>
     <div class="row">${number('widthMm', 'กว้าง (มม.)', a.widthMm, 1)}${number('lengthMm', 'ยาว (มม.)', a.lengthMm, 1)}</div>
+    ${solid ? number('heightMm', a.kind === 'antenna' ? 'ติดสูงจากพื้น (มม.)' : 'สูง (มม.)', a.heightMm, 0) : ''}
     <div class="actions"><button type="button" data-do="duplicate">ทำสำเนา</button><button type="button" data-do="remove">ลบ</button></div></form>`;
 }
 
