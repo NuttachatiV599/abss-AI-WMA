@@ -17,6 +17,7 @@ const NAV = [
     { id: 'layout', href: '/layout.html', label: 'วางผัง 2D', role: 'manager', icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>' },
     { id: 'labels', href: '/labels.html', label: 'พิมพ์ป้ายช่อง', role: 'operator', icon: '<path d="M7 9V3h10v6M7 17H4V9h16v8h-3"/><path d="M7 14h10v7H7z"/>' },
     { id: 'opening', href: '/opening.html', label: 'สต็อกตั้งต้น', role: 'operator', icon: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.9"/>' },
+    { id: 'counts', href: '/counts.html', label: 'นับสต็อก', role: 'operator', icon: '<path d="M20 11.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path d="M8 9h8M8 13h4"/><circle cx="17" cy="17" r="3.2"/><path d="m19.4 19.4 2.1 2.1"/>' },
     { id: 'backup', href: '/backup.html', label: 'แผนสำรอง', icon: '<path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.9 7.5 9.5 4.4-1.6 7.5-4.9 7.5-9.5V6z"/><path d="M12 8v4.5M12 15.8v.2"/>' },
   ] },
   { title: 'ข้อมูลหลัก', items: [

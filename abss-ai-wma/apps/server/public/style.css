@@ -216,6 +216,7 @@ dialog.wide { width: min(680px, 94vw); }
 .stop input { width: 22px; height: 22px; margin: 0; accent-color: var(--found); }
 .stop .no { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; font-weight: 600; }
 .stop-body { flex: 1; min-width: 0; }
+button.link.small { min-height: 24px; font: inherit; font-size: 12px; }
 button.link { padding: 0; min-height: 32px; border: 0; background: none; color: var(--accent); font: 600 16px/1.2 ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .stop-pick { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .stop-pick .num { text-align: right; white-space: nowrap; font-weight: 600; } .stop-pick .num .muted { font-weight: 400; }
