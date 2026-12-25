@@ -39,9 +39,12 @@ const ORDER = `o.id, o.no, o.status, o.ref_doc AS "refDoc", o.note, o.revision, 
   (SELECT json_agg(json_build_object('sku', p.sku, 'name', p.name, 'qty', n.qty, 'uom', n.uom, 'lotNo', n.lot_no) ORDER BY n.line_no)
      FROM pick_order_lines n JOIN products p ON p.id = n.product_id WHERE n.order_id = o.id) AS lines`;
 
+export const listOpenOrders = async (tx: Tx, warehouseId: string) =>
+  (await tx.query(`SELECT ${ORDER} FROM pick_orders o WHERE o.warehouse_id = $1 AND o.status = 'open' ORDER BY o.no`, [warehouseId])).rows;
+
 /** Open orders, oldest first; the latest closed ones; and how much of each SKU this warehouse could give right now. */
 export async function listOrders(tx: Tx, warehouseId: string) {
-  const open = (await tx.query(`SELECT ${ORDER} FROM pick_orders o WHERE o.warehouse_id = $1 AND o.status = 'open' ORDER BY o.no`, [warehouseId])).rows;
+  const open = await listOpenOrders(tx, warehouseId);
   const closed = (await tx.query(
     `SELECT ${ORDER} FROM pick_orders o WHERE o.warehouse_id = $1 AND o.status <> 'open' ORDER BY o.closed_at DESC, o.no DESC LIMIT ${CLOSED_SHOWN}`, [warehouseId])).rows;
   const stock = (await tx.query(
