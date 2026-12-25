@@ -15,6 +15,9 @@ const NESTED: Record<string, string> = {
 const tx = { query: (text: string, params?: unknown[]) => db.query(NESTED[text] ?? text, params) } as unknown as Tx;
 const app = createApi(() => async () => ({ tx, release: async () => { await db.query('RESET ROLE'); } }), async (c) => c.req.header('x-dev-email') ?? '');
 
+/** Every route of the API, as 'METHOD /path/:id'. */
+export const routes = [...new Set(app.routes.map((r) => `${r.method} ${r.path}`))];
+
 export async function call(method: string, path: string, body?: unknown, email = 'manager@test.local') {
   const res = await app.request(path, { method, headers: { 'x-dev-email': email }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json() as any };

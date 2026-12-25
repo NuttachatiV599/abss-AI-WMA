@@ -164,7 +164,7 @@ async function review(tx: Tx, warehouse: any, layoutId: string, locked?: StoredL
 
 // ───────────────────────── write ─────────────────────────
 
-export async function saveDraft(tx: Tx, warehouseId: string, input: DraftInput) {
+export async function saveDraft(tx: Tx, warehouseId: string, input: DraftInput, actor: string) {
   const warehouse = await loadWarehouse(tx, warehouseId);
   const racks = parseList(input.racks, MAX_RACKS, 'โครง', parseRack);
   const areas = parseList(input.areas, MAX_AREAS, 'เส้นพื้น', parseArea);
@@ -172,6 +172,8 @@ export async function saveDraft(tx: Tx, warehouseId: string, input: DraftInput) 
   await assertKnown(tx, 'SELECT id FROM rack_templates', [], racks.map((r) => r.template_id), 'Template');
 
   const draft = await openDraft(tx, warehouseId, input.revision ?? null);
+  // The editor saves every few seconds: history says who began the draft, and publishing what came of it.
+  if (input.revision == null) await audit(tx, 'layout', draft.id, 'draft', null, { version: draft.version }, actor);
   await tx.query('DELETE FROM racks WHERE layout_id = $1', [draft.id]);
   await tx.query('DELETE FROM floor_areas WHERE layout_id = $1', [draft.id]);
   await insertRows(tx, 'racks', racks.map((r) => ({ ...r, layout_id: draft.id })));
@@ -201,8 +203,11 @@ async function openDraft(tx: Tx, warehouseId: string, revision: number | null) {
 }
 
 export async function discardDraft(tx: Tx, warehouseId: string, actor: string) {
-  const draft = (await tx.query("DELETE FROM layouts WHERE warehouse_id = $1 AND status = 'draft' RETURNING id, version", [warehouseId])).rows[0];
-  if (draft) await audit(tx, 'layout', draft.id, 'discard', { version: draft.version }, null, actor);
+  const draft = (await tx.query("SELECT id, version FROM layouts WHERE warehouse_id = $1 AND status = 'draft' FOR UPDATE", [warehouseId])).rows[0];
+  if (draft) {
+    await audit(tx, 'layout', draft.id, 'discard', { version: draft.version }, null, actor); // first: history looks up its warehouse
+    await tx.query('DELETE FROM layouts WHERE id = $1', [draft.id]);
+  }
   return { ok: true };
 }
 

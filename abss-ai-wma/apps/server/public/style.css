@@ -124,6 +124,8 @@ body:not(.can-operate) .need-operator, body:not(.can-manage) .need-manager, body
 .gate .card { padding: 28px 32px; max-width: 460px; }
 .gate h2 { margin: 0 0 8px; }
 #members td select { padding: 3px 6px; width: 130px; }
+#rights th:not(:first-child), #rights td:not(:first-child) { text-align: center; } #rights .can { color: var(--found); font-weight: 600; } #rights .cannot { color: var(--muted); }
+.table-scroll { overflow-x: auto; } .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #members button, #company-list button { padding: 3px 8px; background: #fff; color: var(--danger); border-color: var(--line); }
 .small { font-size: 12px; } .plain { margin: 0; }
 

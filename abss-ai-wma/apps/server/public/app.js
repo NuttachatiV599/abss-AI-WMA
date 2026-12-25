@@ -313,7 +313,8 @@ async function select(id) {
     ${d.history.length ? `<h3>ความเคลื่อนไหวล่าสุด</h3><table><tbody>
       ${d.history.map((h) => `<tr><td>${KIND[h.movement_type] ?? h.movement_type}${h.from_status && h.to_status && h.from_status !== h.to_status ? `<div class="muted small">${HELD_TH[h.from_status] ?? 'ใช้ได้'} → ${HELD_TH[h.to_status] ?? 'ใช้ได้'}</div>` : ''}${h.reason ? `<div class="muted small">${esc([REASON_TH[h.reason], h.note].filter(Boolean).join(': '))}</div>` : ''}${h.other_warehouse ? `<div class="muted small">${h.direction === 'in' ? 'จาก' : 'ไป'} ${esc(h.other_warehouse)} ${esc(h.other_code)}</div>` : ''}</td><td>${esc(h.sku)}</td><td class="num">${h.movement_type === 'status' ? '' : h.direction === 'in' ? '+' : '−'}${fmt(h.qty)} ${h.uom}</td><td class="muted">${new Date(h.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('')}
     </tbody></table>` : ''}
-    ${editsHtml(d.edits)}`;
+    ${editsHtml(d.edits)}
+    <p class="need-manager"><a href="/history.html?q=${encodeURIComponent(d.code)}&warehouseId=${state.warehouse.id}">ดูประวัติทั้งหมดของช่องนี้</a></p>`;
 
   const changed = async (text) => {
     await reload();

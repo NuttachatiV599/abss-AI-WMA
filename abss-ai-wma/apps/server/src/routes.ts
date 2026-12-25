@@ -26,6 +26,7 @@ import { deleteSite, listSites, searchElsewhere, updateSite } from './sites.ts';
 import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
+import { getEvent, listHistory } from './history.ts';
 import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
@@ -403,7 +404,7 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   // ───────────── 2D Layout Editor (manager) ─────────────
   // The draft is one document: saved whole, checked on every save, and turned into cells only by publish.
   app.get('/api/warehouses/:id/layout', (c) => reply(c, 'manager', (tx) => loadEditor(tx, uuidParam(c, 'id'))));
-  app.put('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', async (tx) => saveDraft(tx, uuidParam(c, 'id'), await body(c))));
+  app.put('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', async (tx, me) => saveDraft(tx, uuidParam(c, 'id'), await body(c), me.email)));
   app.delete('/api/warehouses/:id/layout/draft', (c) => reply(c, 'manager', (tx, me) => discardDraft(tx, uuidParam(c, 'id'), me.email)));
   app.post('/api/warehouses/:id/layout/publish', (c) => reply(c, 'manager', async (tx, me) =>
     publishDraft(tx, uuidParam(c, 'id'), (await body<{ revision?: number }>(c)).revision, me.email)));
@@ -421,8 +422,16 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
   // Where a label leads whose cell was split or merged since it was printed.
   app.get('/api/warehouses/:id/moved', (c) => reply(c, 'viewer', (tx) => cellsNow(tx, uuidParam(c, 'id'), c.req.query('code') ?? '')));
 
+  // ───────────── who changed what (manager; who may use the company: admin) ─────────────
+  const withPeople = (me: Login) => ({ withPeople: atLeast(me.company!.role, 'admin') });
+  app.get('/api/history', (c) => reply(c, 'manager', (tx, me) => listHistory(tx, c.req.query(), withPeople(me))));
+  app.get('/api/history/event', (c) => reply(c, 'manager', (tx, me) => getEvent(tx, c.req.query(), withPeople(me))));
+
   // ───────────── the company's people (admin) ─────────────
   app.get('/api/members', (c) => reply(c, 'admin', async (tx) => (await tx.query('SELECT * FROM company_members()')).rows));
+
+  const member = async (tx: Tx, key: 'email' | 'user_id', value: string) =>
+    (await tx.query(`SELECT email, display_name AS "displayName", role FROM company_members() WHERE ${key} = $1`, [value])).rows[0] ?? null;
 
   // Add someone by email, or change their role (same call: the email is the key).
   app.put('/api/members', (c) => reply(c, 'admin', async (tx, me) => {
@@ -430,16 +439,19 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     const email = (b.email ?? '').trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw httpError(400, 'อีเมลไม่ถูกต้อง');
     if (!ROLES.includes(b.role as Role)) throw httpError(400, `role ต้องเป็น ${ROLES.join(' / ')}`);
+    const before = await member(tx, 'email', email);
     const id = (await tx.query('SELECT set_company_member($1, $2, $3) AS id', [email, b.role, b.displayName ?? null])).rows[0].id;
-    await audit(tx, 'membership', id, 'set', null, { email, role: b.role }, me.email);
+    await audit(tx, 'membership', id, 'set', before, await member(tx, 'email', email), me.email);
     return { id };
   }));
 
   app.delete('/api/members/:userId', (c) => reply(c, 'admin', async (tx, me) => {
     const id = c.req.param('userId');
     if (!UUID_RE.test(id)) throw httpError(400, 'bad user id');
+    const before = await member(tx, 'user_id', id);
+    if (!before) throw httpError(404, 'ไม่พบผู้ใช้นี้ในบริษัท');
     await tx.query('SELECT remove_company_member($1)', [id]);
-    await audit(tx, 'membership', id, 'remove', null, null, me.email);
+    await audit(tx, 'membership', id, 'remove', before, null, me.email);
     return { ok: true };
   }));
 
@@ -452,14 +464,17 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     }) as any);
   };
   app.get('/api/companies', (c) => platformAdmin(c, async (tx) => (await tx.query('SELECT * FROM all_companies()')).rows));
-  app.post('/api/companies', (c) => platformAdmin(c, async (tx) => {
+  app.post('/api/companies', (c) => platformAdmin(c, async (tx, me) => {
     const b = await body<{ code?: string; name?: string; adminEmail?: string }>(c);
     const code = (b.code ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9_-]{2,20}$/.test(code)) throw httpError(400, 'รหัสบริษัท 2-20 ตัว (A-Z, 0-9, - _)');
     if (!(b.name ?? '').trim()) throw httpError(400, 'ใส่ชื่อบริษัท');
     const adminEmail = (b.adminEmail ?? '').trim().toLowerCase();
     if (!EMAIL_RE.test(adminEmail)) throw httpError(400, 'อีเมลผู้ดูแลไม่ถูกต้อง');
-    return { id: (await tx.query('SELECT create_company($1, $2, $3) AS id', [code, b.name, adminEmail])).rows[0].id };
+    const { id } = (await tx.query('SELECT create_company($1, $2, $3) AS id', [code, b.name, adminEmail])).rows[0];
+    await tx.query("SELECT set_config('app.tenant_id', $1, true)", [id]); // the first line of the new company's own history
+    await audit(tx, 'company', id, 'create', null, { code, name: b.name!.trim(), adminEmail }, me.email);
+    return { id };
   }));
 
   return app;

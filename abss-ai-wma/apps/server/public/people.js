@@ -1,12 +1,16 @@
 // Who may use the company, with which role; and for a platform admin, every company.
 
 import { $, api, esc, ROLES, ROLE_TH } from './common.js';
+import { RIGHTS } from './roles.js';
 import { openPage, showMe } from './shell.js';
 
 let me = null;
 
 const roleOptions = (current) => ROLES.map((r) => `<option value="${r}" ${r === current ? 'selected' : ''}>${ROLE_TH[r]}</option>`).join('');
 const when = (t) => (t ? new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : 'ยังไม่เคย');
+
+$('#rights').innerHTML = `<thead><tr><th>ทำอะไรได้</th>${ROLES.map((r) => `<th>${ROLE_TH[r]}</th>`).join('')}</tr></thead><tbody>
+  ${RIGHTS.map(({ what, role }) => `<tr><td>${what}</td>${ROLES.map((r) => (ROLES.indexOf(r) >= ROLES.indexOf(role) ? '<td class="can">✓<span class="hidden-text">ได้</span></td>' : '<td class="cannot">–<span class="hidden-text">ไม่ได้</span></td>')).join('')}</tr>`).join('')}</tbody>`;
 
 async function loadPeople() {
   const msg = $('#members-msg');

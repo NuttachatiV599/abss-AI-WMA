@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AWM · ประวัติการแก้ไข</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/history.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>ประวัติการแก้ไข</h1>
+  </header>
+
+  <main class="page">
+    <form id="filters" class="filters" role="search">
+      <label class="wide">ค้นหา <input name="q" type="search" maxlength="100" placeholder="SKU, รหัสช่อง, เลขที่เอกสาร" autocomplete="off"></label>
+      <label>เรื่อง <select name="kind"></select></label>
+      <label>คลัง <select name="warehouseId"></select></label>
+      <label>ผู้ทำ <select name="actor"><option value="">ทุกคน</option></select></label>
+      <label>ตั้งแต่ <input name="from" type="date" required></label>
+      <label>ถึง <input name="to" type="date" required></label>
+      <button type="button" class="ghost" id="export">ดาวน์โหลด Excel</button>
+    </form>
+    <p id="msg" class="msg" role="status"></p>
+    <div id="days"></div>
+    <p class="more"><button type="button" class="ghost" id="more" hidden>ดูรายการก่อนหน้านี้</button></p>
+  </main>
+
+  <script type="module" src="/history.js"></script>
+</body>
+</html>

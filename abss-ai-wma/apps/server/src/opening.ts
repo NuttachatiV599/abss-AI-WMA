@@ -115,7 +115,9 @@ export async function addFoundLine(tx: Tx, warehouseId: string, row: OpeningRow,
     `INSERT INTO opening_count_lines (count_id, location_id, product_id, lot_no, expiry_date, received_date, uom, counted_qty, counted_by, counted_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now()) RETURNING id`,
     [count.id, line.locationId, line.productId, line.lotNo, line.expiryDate, line.receivedDate, line.uom, line.qty, actor])).rows[0];
-  return { revision: await touch(tx, count.id), lines: await loadLines(tx, count.id, [id]) };
+  const lines = await loadLines(tx, count.id, [id]);
+  await audit(tx, 'opening_count', count.id, 'add_line', null, lines[0], actor);
+  return { revision: await touch(tx, count.id), lines };
 }
 
 /** What people counted, line by line; `qty` null takes a count back. */

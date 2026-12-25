@@ -28,7 +28,8 @@ const NAV = [
     { id: 'warehouses', href: '/warehouses.html', label: 'คลังสินค้า', icon: '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/>' },
     { id: 'templates', href: '/templates.html', label: 'แบบช่องเก็บ', icon: '<path d="M4 3v18M20 3v18M4 7h16M4 13h16M4 19h16"/>' },
   ] },
-  { title: 'ตั้งค่า', items: [
+  { title: 'ตรวจสอบและตั้งค่า', items: [
+    { id: 'history', href: '/history.html', label: 'ประวัติการแก้ไข', role: 'manager', icon: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.8v4.6h4.6"/><path d="M12 7.5V12l3 2"/>' },
     { id: 'people', href: '/people.html', label: 'ผู้ใช้และสิทธิ์', role: 'admin', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>' },
   ] },
 ];
@@ -149,6 +150,7 @@ function drawFrame(id, beforeLeave) {
   $('.bar').insertAdjacentHTML('afterbegin', `<button type="button" class="icon-button" id="menu" aria-controls="side" aria-label="เมนู">${icon(MENU)}</button>`);
   document.body.insertAdjacentHTML('beforeend', '<div id="scrim"></div>');
   markCurrent(id);
+  $('#side [aria-current]')?.scrollIntoView({ block: 'nearest' }); // the menu can be longer than the screen
 
   // One button: narrows the menu to icons on a desk screen, slides it in on a small one.
   const saved = localStorage.getItem(RAIL_KEY);
