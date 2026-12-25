@@ -1,0 +1,11 @@
+{
+  "broker": { "url": "mqtt://localhost:1883" },
+  "awm": { "url": "https://awm.example.workers.dev", "warehouse": "BKK1", "key": "awm_…" },
+  "everyMinutes": 60,
+  "readSeconds": 60,
+  "outbox": "outbox",
+  "readers": [
+    { "code": "FX9600-1", "topic": "awm/FX9600-1" },
+    { "code": "FX9600-2", "topic": "awm/FX9600-2" }
+  ]
+}

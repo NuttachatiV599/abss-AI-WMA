@@ -36,7 +36,7 @@ const operation = (path: string, r: Route) => ({
   },
 });
 
-const PRODUCTS = 'products (แก้ข้อมูลสินค้า)', VIEW = 'view (ดูข้อมูลคลัง)', ORDERS = 'orders (เขียนใบเบิก)', PURCHASES = 'purchases (เขียนใบสั่งซื้อ)';
+const PRODUCTS = 'products (แก้ข้อมูลสินค้า)', VIEW = 'view (ดูข้อมูลคลัง)', ORDERS = 'orders (เขียนใบเบิก)', PURCHASES = 'purchases (เขียนใบสั่งซื้อ)', RFID = 'rfid (ตรวจด้วย RFID)';
 const W = '/api/v1/warehouses/{warehouse}';
 const next = orNull(str('ใส่เป็น after เพื่อเอาหน้าถัดไป ว่าง = หมดแล้ว'));
 
@@ -68,6 +68,18 @@ const ROUTES: Record<string, Record<string, Route>> = {
       name: str(''), kind: orNull(str('products, purchases หรือ orders')), created: num('เพิ่มใหม่กี่รายการหรือกี่ใบ'), updated: num('แก้'), unchanged: num('เหมือนเดิม'),
       problemCount: num('ผิดกี่จุด'), problems: list(obj({ row: orNull(num('แถวในไฟล์ ว่าง = ทั้งไฟล์')), text: str('') }), 'ไม่เกิน 100 จุดแรก'),
     }), errors: [400] } },
+  [`${W}/rfid/rounds`]: { post: { tag: 'RFID', right: RFID, summary: 'ส่งผลอ่านหนึ่งรอบจากเครื่องอ่าน RFID ในคลัง',
+    description: 'ตัวรับ MQTT (apps/rfid-bridge) เรียกให้เอง ส่ง id เดิมซ้ำได้ ไม่นับซ้ำ ผลอ่านไม่เปลี่ยนสต็อก ระบบเทียบกับสต็อก ณ เวลา endedAt แม้ส่งมาช้า',
+    body: obj({
+      id: str('UUID ที่ผู้ส่งสร้างต่อรอบ', '7f0c0a52-6f0e-4b62-9a53-1f3f5f1f0c11'), startedAt: str('เริ่มอ่าน', '2027-01-31T09:00:00Z'), endedAt: str('อ่านเสร็จ', '2027-01-31T09:01:00Z'),
+      readers: list(obj({
+        code: str('ชื่อเครื่องอ่าน เครื่องใหม่ระบบเพิ่มให้เอง', 'FX9600-1'),
+        status: { type: 'string', enum: ['ok', 'silent', 'refused'], description: 'ok อ่านได้, silent ไม่ตอบ, refused สั่งเริ่มอ่านไม่ได้' },
+        antennas: { type: 'object', description: 'เลขเสา → connected หรือ disconnected ตามที่เครื่องอ่านแจ้ง ไม่ส่งก็ได้' },
+        tags: list(obj({ epc: str('ฐานสิบหก', '3005FB63AC1F3681EC880468'), antenna: num('เลขเสา', 1), reads: num('อ่านได้กี่ครั้งในรอบ'), rssi: orNull(num('แรงสุด (dBm)', -39)) }, ['epc', 'antenna']), 'หนึ่งแถวต่อแท็กต่อเสา'),
+      }, ['code', 'status'])),
+    }, ['id', 'startedAt', 'endedAt', 'readers']), errors: [400, 404],
+    answer: obj({ id: str(''), repeated: flag('รอบนี้ส่งมาแล้ว'), tags: num('แท็กที่อ่านได้ ไม่ซ้ำ'), unknown: num('ยังไม่ลงทะเบียน'), different: num('จุดที่ไม่ตรงกับระบบ'), unsure: num('จุดที่อ่านไม่ครบ') }) } },
   [`${W}/orders`]: {
     get: { tag: 'ใบเบิก', right: ORDERS, summary: 'ใบเบิกและสถานะ', query: [query('since', 'สร้างตั้งแต่วันนี้ (เวลาไทย) ไม่ใส่ = 7 วันล่าสุด', '2027-01-31'), LIMIT(200), AFTER],
       answer: obj({ orders: list(ref('Order')), next }), errors: [400, 404] },

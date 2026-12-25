@@ -40,6 +40,9 @@ export const RIGHTS = [
   { group: 'งานหัวหน้า', id: 'count_manage', role: 'manager', name: 'คุมการนับสต็อก', what: 'เปิดใบนับ ดูผลต่าง ปิดใบนับแล้วปรับยอด และนำเข้าสต็อกตั้งต้น', api: [
     ...READ_COUNTS, `GET ${W}/counts/suggest`, `POST ${W}/counts`, `DELETE ${W}/counts/:countId`, `POST ${W}/counts/:countId/close`, `POST ${W}/counts/:countId/cells/:cellId/recount`,
     `POST ${W}/opening/import`, `DELETE ${W}/opening/lines/:lineId`, `POST ${W}/opening/confirm`, `DELETE ${W}/opening`] },
+  { group: 'งานหัวหน้า', id: 'rfid', role: 'manager', name: 'ตรวจด้วย RFID', what: 'ดูผลอ่าน ตั้งเสาอากาศ และลงทะเบียนแท็ก', api: [
+    `GET ${W}/rfid`, `GET ${W}/rfid/rounds/:roundId`, `POST ${W}/rfid/readers`, `PUT ${W}/rfid/readers/:readerId`, `DELETE ${W}/rfid/readers/:readerId`,
+    'GET /api/rfid/tags', 'POST /api/rfid/tags', 'POST /api/rfid/tags/remove'] },
   { group: 'งานหัวหน้า', id: 'purchases', role: 'manager', name: 'เขียนใบสั่งซื้อ', what: 'สร้าง แก้ ยกเลิก และปิดยอดค้าง', api: [
     ...SAP, ...READ_PURCHASES, `POST ${W}/purchases`, `PUT ${W}/purchases/:orderId`, `DELETE ${W}/purchases/:orderId`, `POST ${W}/purchases/:orderId/close`] },
   { group: 'งานหัวหน้า', id: 'quality', role: 'manager', name: 'ตัดสินผล QC', what: 'ให้ผ่าน ไม่ผ่าน และกักของไม่ให้เบิก', api: [`GET ${W}/quality`, `POST ${W}/quality`] },
@@ -61,7 +64,7 @@ export const RIGHTS = [
 ];
 
 /** The rights a key of an outside system can have (src/public-api.ts, and a CHECK in the database). */
-export const KEY_RIGHTS = ['view', 'products', 'orders', 'purchases'];
+export const KEY_RIGHTS = ['view', 'products', 'orders', 'purchases', 'rfid'];
 
 const byRole = (right, role) => ROLES.indexOf(role) >= ROLES.indexOf(right.role);
 export const defaultsOf = (role) => RIGHTS.filter((r) => byRole(r, role)).map((r) => r.id);

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWM · ตรวจด้วย RFID</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232b59c3'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%2316a34a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/rfid.css">
+</head>
+<body>
+  <aside id="side" class="side"></aside>
+
+  <header class="bar">
+    <h1>ตรวจด้วย RFID</h1>
+    <div id="warehouse" class="warehouse"></div>
+  </header>
+
+  <main class="page rfid">
+    <p id="msg" class="msg" role="status"></p>
+    <section class="card" id="result"></section>
+    <section class="card">
+      <header class="head"><h2>เครื่องอ่านและเสาอากาศ</h2><div><a href="/api-doc.html#rfid">วิธีต่อเครื่องอ่าน</a><button type="button" class="ghost" id="add-reader">+ เพิ่มเครื่องอ่าน</button></div></header>
+      <div id="readers"></div>
+    </section>
+    <section class="card" id="unknown" hidden></section>
+    <section class="card">
+      <header class="head"><h2>แท็กที่ลงทะเบียน <span class="muted" id="tag-count"></span></h2><div><button type="button" id="add-tags">+ ลงทะเบียนแท็ก</button></div></header>
+      <input id="tag-search" type="search" placeholder="ค้นหารหัสแท็ก SKU ชื่อ หรือ Lot" aria-label="ค้นหาแท็ก">
+      <div id="tags"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/rfid.js"></script>
+</body>
+</html>

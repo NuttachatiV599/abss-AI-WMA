@@ -10,8 +10,8 @@ export const KINDS = {
   stock: ['stock'],
   documents: ['purchase_order', 'pick_order', 'pick_round', 'packing', 'shipment'],
   counts: ['opening_count', 'cycle_count'],
-  layout: ['layout', 'zone', 'location', 'rack_template', 'warehouse', 'site'],
-  master: ['product', 'carrier', 'alert_settings'],
+  layout: ['layout', 'zone', 'location', 'rack_template', 'warehouse', 'site', 'rfid_reader'],
+  master: ['product', 'carrier', 'alert_settings', 'rfid_tag'],
   people: ['membership', 'company', 'api_key', 'file_settings'],
 } as const;
 export type Kind = keyof typeof KINDS;
@@ -112,6 +112,7 @@ const LABEL = `(CASE a.entity
     WHEN 'cycle_count'   THEN 'COUNT-'   || (SELECT c.no FROM cycle_counts c WHERE c.id = a.entity_id)
     WHEN 'layout'        THEN 'เวอร์ชัน ' || coalesce(a.after ->> 'version', a.before ->> 'version')
     WHEN 'product'       THEN coalesce(a.after ->> 'sku', a.before ->> 'sku')
+    WHEN 'rfid_tag'      THEN coalesce(a.after ->> 'sku', a.before ->> 'sku')
     -- removals did not always say who it was: the last time the person was given a role does
     WHEN 'membership'    THEN coalesce(a.after ->> 'email', a.before ->> 'email', (SELECT e.after ->> 'email' FROM audit_log e
                                 WHERE e.entity = 'membership' AND e.entity_id = a.entity_id AND e.after ->> 'email' IS NOT NULL ORDER BY e.at DESC LIMIT 1))

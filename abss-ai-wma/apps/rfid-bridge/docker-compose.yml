@@ -1,0 +1,15 @@
+# The broker and the bridge on one machine at the warehouse:  docker compose up -d   (config.json beside this file)
+# In config.json: broker.url "mqtt://broker:1883" and outbox "/data/outbox".
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    volumes: ["./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+    ports: ["1883:1883"]
+    restart: unless-stopped
+  bridge:
+    build: { context: ../.., dockerfile: apps/rfid-bridge/Dockerfile }
+    volumes: ["./config.json:/app/config.json:ro", "outbox:/data"]
+    depends_on: [broker]
+    restart: unless-stopped
+volumes:
+  outbox:

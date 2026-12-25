@@ -34,6 +34,7 @@ import { markBell, readBell } from './bell.ts';
 import { getBackup, recordExport } from './backup.ts';
 import { adjustBalance } from './adjust.ts';
 import { askRecount, cancelCount, closeCount, countCell, createCount, getCount, listCounts, openCell, suggestCells } from './cycle-count.ts';
+import { deleteReader, getRfid, getRound, listTags, registerTags, removeTags, saveReader } from './rfid.ts';
 import { explain, httpError } from './errors.ts';
 import { listFiles, getFile, getSettings, importByHand, importOptions, receiveFile, saveSettings } from './files.ts';
 import { createKey, listKeys, revokeKey } from './keys.ts';
@@ -318,6 +319,18 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
     askRecount(tx, uuidParam(c, 'id'), uuidParam(c, 'countId'), uuidParam(c, 'cellId'), me.email)));
   // One balance set right without a count, always with a reason.
   app.post('/api/warehouses/:id/adjust', (c) => reply(c, 'adjust', async (tx, me) => adjustBalance(tx, uuidParam(c, 'id'), await body(c), me.email)));
+
+  // ───────────── RFID: what the antennas read against what the system says; stock only changes through a count ─────────────
+  app.get('/api/warehouses/:id/rfid', (c) => reply(c, 'rfid', (tx) => getRfid(tx, uuidParam(c, 'id'))));
+  app.get('/api/warehouses/:id/rfid/rounds/:roundId', (c) => reply(c, 'rfid', (tx) => getRound(tx, uuidParam(c, 'id'), uuidParam(c, 'roundId'))));
+  app.post('/api/warehouses/:id/rfid/readers', (c) => reply(c, 'rfid', async (tx, me) => saveReader(tx, uuidParam(c, 'id'), null, await body(c), me.email)));
+  const reader = '/api/warehouses/:id/rfid/readers/:readerId';
+  app.put(reader, (c) => reply(c, 'rfid', async (tx, me) => saveReader(tx, uuidParam(c, 'id'), uuidParam(c, 'readerId'), await body(c), me.email)));
+  app.delete(reader, (c) => reply(c, 'rfid', (tx, me) => deleteReader(tx, uuidParam(c, 'id'), uuidParam(c, 'readerId'), me.email)));
+  // Tags belong to the company, not to a warehouse: their goods move between them.
+  app.get('/api/rfid/tags', (c) => reply(c, 'rfid', (tx) => listTags(tx, c.req.query())));
+  app.post('/api/rfid/tags', (c) => reply(c, 'rfid', async (tx, me) => registerTags(tx, await body(c), me.email)));
+  app.post('/api/rfid/tags/remove', (c) => reply(c, 'rfid', async (tx, me) => removeTags(tx, await body(c), me.email)));
 
   // ───────────── when the system is down: the warehouse as one document, and who last took it out ─────────────
   app.get('/api/warehouses/:id/backup', (c) => reply(c, 'view', (tx, me) =>

@@ -22,6 +22,7 @@
         <li data-need="people"><a href="#access">เปิดทางให้ระบบภายนอก</a></li>
         <li><a href="#files">รูปแบบไฟล์ที่รับ</a></li>
         <li data-need="people"><a href="#install">ติดตั้งตัวส่งไฟล์</a></li>
+        <li><a href="#rfid">ต่อเครื่องอ่าน RFID</a></li>
       </ul>
     </nav>
 
@@ -66,6 +67,26 @@
           <li>ตอบตามที่ถาม คือโฟลเดอร์ของ SAP คีย์ และบัญชี Windows ที่เขียนโฟลเดอร์นั้นได้</li>
         </ol>
         <p class="muted">ไฟล์ที่รับแล้วย้ายไป <code>AWM-done</code> ไฟล์ที่ไม่รับย้ายไป <code>AWM-error</code> พร้อมไฟล์เหตุผล ถ้าอินเทอร์เน็ตหลุดไฟล์รออยู่และส่งใหม่เอง แก้ไฟล์แล้ววางกลับที่โฟลเดอร์เดิมได้เลย</p>
+      </section>
+
+      <section class="card" id="rfid">
+        <h2>ต่อเครื่องอ่าน RFID ผ่าน MQTT</h2>
+        <p>เครื่องอ่าน Zebra (FX9600, FX7500 เฟิร์มแวร์ 3.10 ขึ้นไป หรือ ATR7000 3.17 ขึ้นไป) ส่งผลอ่านไปที่ MQTT broker ในคลัง ตัวรับ MQTT รวมผลเป็นรอบ แล้วส่งเข้า AWM รอบละครั้ง ถ้าอินเทอร์เน็ตหลุด รอบที่ค้างเก็บไว้ในเครื่องและส่งต่อเอง</p>
+        <ol>
+          <li data-need="people"><a href="#access">เปิดทางให้ระบบภายนอก</a> และสร้างคีย์ที่มีสิทธิ์ “ตรวจด้วย RFID” ที่หน้า <a href="/connect.html">เชื่อมระบบภายนอก</a></li>
+          <li>ที่คอมพิวเตอร์ในคลังซึ่งเปิดตลอดและลง Docker ไว้ โหลดโปรเจกต์จาก <a href="https://github.com/nuttachativ599/abss-ai-wma" target="_blank" rel="noopener noreferrer">GitHub</a> แล้ววางไฟล์นี้ชื่อ <code>config.json</code> ในโฟลเดอร์ <code>abss-ai-wma/apps/rfid-bridge</code> <pre id="rfid-config"></pre></li>
+          <li>สั่ง <code>docker compose up -d</code> ในโฟลเดอร์เดียวกัน จะได้ทั้ง broker และตัวรับ</li>
+          <li>ที่หน้าเว็บของเครื่องอ่าน ไปที่ Communication, Zebra IoT Connector, Configuration แล้ว Add Endpoint ชนิด MQTT ใส่ที่อยู่คอมพิวเตอร์นั้น port 1883 และ topic ตามนี้ แล้วเลือก endpoint นี้ให้ครบทั้ง Management, Control, Management Events และ Tag Data
+            <table><tbody>
+              <tr><td>Tag Data Events</td><td><code>awm/FX9600-1/tevents</code></td></tr>
+              <tr><td>Management Events</td><td><code>awm/FX9600-1/mevents</code></td></tr>
+              <tr><td>Command</td><td><code>awm/FX9600-1/cmds</code></td></tr>
+              <tr><td>Response</td><td><code>awm/FX9600-1/rsp</code></td></tr>
+            </tbody></table></li>
+          <li>ที่หน้า <a href="/rfid.html" data-need="rfid">ตรวจด้วย RFID</a> บอกว่าเสาแต่ละต้นเห็นโซนหรือช่องไหน และลงทะเบียนแท็ก</li>
+        </ol>
+        <p>ยังไม่มีเครื่องอ่าน ใช้เครื่องอ่านจำลองแทนได้ มันรับคำสั่งและส่งข้อมูลรูปแบบเดียวกับที่ Zebra เขียนไว้ <code>node apps/rfid-bridge/src/simulate.ts config.json</code></p>
+        <p class="muted">broker ที่ให้ไปเปิดแบบไม่มีรหัส ใช้ทดลองในวงเครือข่ายแยกเท่านั้น ใช้จริงให้เปิดแบบเข้ารหัสด้วยใบรับรองตามที่เขียนใน <code>mosquitto.conf</code> · คู่มือของ Zebra: <a href="https://zebradevs.github.io/rfid-ziotc-docs/other_cloud_support/MQTT/index.html" target="_blank" rel="noopener noreferrer">Connect Fixed Readers to MQTT Broker</a></p>
       </section>
     </div>
   </main>

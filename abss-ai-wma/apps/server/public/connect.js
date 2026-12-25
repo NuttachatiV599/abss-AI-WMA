@@ -5,7 +5,7 @@ import { KEY_RIGHTS, RIGHTS, nameOf } from './roles.js';
 import { openPage } from './shell.js';
 
 const when = (t) => new Date(t).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
-const WHAT = { view: 'สินค้า สต็อกคงเหลือ และรายการเข้าออก', products: 'เพิ่มและแก้สินค้า', orders: 'ส่งใบเบิก แก้ ยกเลิก และดูสถานะกับเลขติดตาม', purchases: 'ส่งใบสั่งซื้อ แก้ ยกเลิก และดูว่ารับแล้วเท่าไร' };
+const WHAT = { view: 'สินค้า สต็อกคงเหลือ และรายการเข้าออก', products: 'เพิ่มและแก้สินค้า', orders: 'ส่งใบเบิก แก้ ยกเลิก และดูสถานะกับเลขติดตาม', purchases: 'ส่งใบสั่งซื้อ แก้ ยกเลิก และดูว่ารับแล้วเท่าไร', rfid: 'ส่งผลอ่านแท็กจากเครื่องอ่าน RFID' };
 let keys = [];
 
 $('#key-rights').innerHTML = KEY_RIGHTS.map((id) => `<label class="right"><input type="checkbox" name="right" value="${id}" ${id === 'view' ? 'checked' : ''}>

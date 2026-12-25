@@ -2,3 +2,7 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+
+# settings of a site: they hold a key
+apps/rfid-bridge/config.json
+outbox/

@@ -120,8 +120,8 @@ What the app does today:
 - **Template editing that applies at once**: placed racks regenerate in the same transaction; a change that would remove a cell holding stock is refused with the cells named.
 
 - **2D Layout Editor** (`/layout.html`, หัวหน้าคลัง and up): drag racks onto a grid, turn them 0/90/180/270°, tape zones and
-  draw aisles, machines, rooms and walls (a rack on one gets a warning), and the RFID antennas with the height they hang at (positions only: no reader is
-  connected; several over one point show as one mark with their number, and a second click goes to the next). A rack's form shows its bays and levels from the front: a click on one hangs an antenna over that level. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
+  draw aisles, machines, rooms and walls (a rack on one gets a warning), and the RFID antennas with the height they hang at (positions only: which cells a reader's
+  antenna sees is set on the RFID page; several over one point show as one mark with their number, and a second click goes to the next). A rack's form shows its bays and levels from the front: a click on one hangs an antenna over that level. **เพิ่มแบบช่อง** makes a new template in the customer's own sizes, ready to place. Edits save themselves to a draft; publishing shows what will be created, moved and retired first, and is
   refused if racks collide or a cell holding stock would disappear. Zone tape and aisles then show on the 3D floor.
 
 - **Changing a published layout**: open the editor and edit; the published plan becomes the draft. Click a rack twice (or use the
@@ -163,6 +163,13 @@ What the app does today:
   sees the differences, gives each a reason and closes the count: only then does stock change, as `adjust` with reference `COUNT-<no>`. Goods that moved after their cell was
   counted make a difference void: that cell is counted again. A shortage names the open pick orders that may explain it. Cells nobody counted stay due.
 - **Adjusting with a reason** (หัวหน้าคลัง): **ปรับยอด** beside the goods of a cell, on the 3D and phone pages, sets one balance right. The reason shows in the cell's history.
+
+- **RFID with fixed readers** (`/rfid.html`, หัวหน้าคลัง and up; `src/rfid.ts`, `apps/rfid-bridge`): Zebra readers with IoT Connector (FX9600, FX7500, ATR7000) publish to an MQTT broker on site. The **bridge**, a small Node program beside the
+  broker, tells every reader over MQTT to read for a minute each hour, adds the reads up to one line per tag and antenna, and sends them as one round to `POST /api/v1/warehouses/<code>/rfid/rounds` with a key that has the right `rfid`. One call a round
+  lets the database sleep in between. A round is on the bridge's disk until AWM has it, so a lost connection loses none, and one that arrives late is compared with the stock as it was then.
+  People say which zones or cells each antenna looks at and what each tag is on. Antennas that share a cell make one **area**: a tag counts where it is read best, and each area is compared by product and Lot, in pieces (shelves: a tag on every can) or
+  in pallets (floor: one tag a pallet, one pallet a cell). A reader that did not answer or an antenna that came loose makes its areas "อ่านไม่ครบ", not short. **Nothing here changes stock**: **เปิดใบนับบริเวณที่ไม่ตรง** makes a cycle count of the cells that differ.
+  Without a reader: `node apps/rfid-bridge/src/simulate.ts config.json` stands in for all of them, and `main.ts config.json --once` (or `--print`) reads one round now. The messages follow Zebra's documentation; **no real reader has been tried yet**.
 
 - **When the system is down** (`/backup.html`, everyone): every page keeps a copy of the open warehouse's stock on the device, at most 30 minutes old while
   the page is in use, together with the backup page itself. When the network, the server or the database fails, `public/sw.js` still opens that page
@@ -261,6 +268,8 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/009_opening_counts.sql`, `apps/server/src/opening.ts`, `public/opening.*`, `public/opening-import.js` | Opening stock: import, count, confirm |
 | `db/migrations/016_purchases_quality.sql`, `apps/server/src/purchases.ts`, `quality.ts`, `public/purchases.*`, `public/quality.*`, `public/quality-dialog.js` | Purchase orders and their deliveries; goods waiting for QC and what was decided |
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
+| `db/migrations/026_rfid.sql`, `apps/server/src/rfid.ts`, `public/rfid.*` | RFID: readers and their antennas, tags, and rounds of reading compared with the ledger |
+| `apps/rfid-bridge` | MQTT to AWM: Zebra's messages (`zebra.ts`), a round (`bridge.ts`, `round.ts`), waiting to be sent (`outbox.ts`), a reader that is not there (`simulator.ts`); Docker files for the site |
 | `db/migrations/024_kpi.sql`, `apps/server/src/kpi.ts`, `public/kpi*.{js,css,html}` | The Dashboard: counts per day, week or month; the figures and the Excel sheets (`kpi-text.js`); the charts (`kpi-chart.js`) |
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |
