@@ -116,7 +116,7 @@ async function listProducts(tx: Tx, query: Query) {
   const limit = pageSize(query, 500, 1000);
   const { page, more } = cut((await tx.query(
     `SELECT p.sku, p.name, p.category, p.base_uom AS "baseUom", (SELECT u.barcode FROM product_uoms u WHERE u.product_id = p.id AND u.uom = p.base_uom) AS barcode,
-            p.width_mm AS "widthMm", p.depth_mm AS "depthMm", p.height_mm AS "heightMm", p.weight_kg AS "weightKg", p.max_stack_layers AS "maxStackLayers",
+            p.width_mm AS "widthMm", p.depth_mm AS "depthMm", p.height_mm AS "heightMm", p.weight_kg AS "weightKg", p.max_stack_layers AS "maxStackLayers", p.min_stock AS "minStock",
             p.lot_control AS "lotControl", p.expiry_control AS "expiryControl",
             (SELECT coalesce(json_agg(json_build_object('uom', u.uom, 'factor', u.factor_to_base, 'barcode', u.barcode) ORDER BY u.factor_to_base, u.uom), '[]')
                FROM product_uoms u WHERE u.product_id = p.id AND u.uom <> p.base_uom) AS packs

@@ -11,7 +11,7 @@ export const KINDS = {
   documents: ['purchase_order', 'pick_order', 'pick_round', 'packing', 'shipment'],
   counts: ['opening_count', 'cycle_count'],
   layout: ['layout', 'zone', 'location', 'rack_template', 'warehouse', 'site'],
-  master: ['product', 'carrier'],
+  master: ['product', 'carrier', 'alert_settings'],
   people: ['membership', 'company', 'api_key', 'file_settings'],
 } as const;
 export type Kind = keyof typeof KINDS;

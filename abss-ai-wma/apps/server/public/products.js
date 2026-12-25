@@ -29,7 +29,7 @@ function render() {
       <td class="size">${size(p)}${p.max_stack_layers ? `<div class="muted small">ซ้อนได้ ${fmt(p.max_stack_layers)} ชั้น</div>` : ''}</td>
       <td class="num">${p.weight_kg ? Number(p.weight_kg).toLocaleString('th-TH', { maximumFractionDigits: 3 }) : '–'}</td>
       <td>${esc(p.barcode ?? '–')}</td>
-      <td class="num">${p.on_hand ? `${fmt(p.on_hand)} ${esc(p.base_uom)}` : '–'}</td>
+      <td class="num">${p.on_hand ? `${fmt(p.on_hand)} ${esc(p.base_uom)}` : '–'}${p.min_stock ? `<div class="muted small">ขั้นต่ำ ${fmt(p.min_stock)}</div>` : ''}</td>
       <td data-need="products"><button type="button" class="ghost" data-edit="${p.id}" aria-label="แก้ไข ${esc(p.sku)}">แก้ไข</button></td></tr>`).join('')}</tbody>
     ${found.length > SHOWN ? `<tfoot><tr><td colspan="8" class="muted">แสดง ${SHOWN} รายการแรก พิมพ์ค้นหาเพื่อดูรายการอื่น</td></tr></tfoot>` : ''}`;
 }
@@ -72,6 +72,9 @@ function openProduct(p = null) {
     </div>
     <div class="row three">${measure('maxStackLayers', 'ซ้อนได้ไม่เกิน (ชั้น)', p?.max_stack_layers)}</div>
     <p class="muted small">ขนาดใช้คำนวณความจุช่อง และแนะนำช่องตอนรับเข้า · ถ้าเว้นจำนวนชั้น ระบบคิดจากความสูงช่องอย่างเดียว</p>
+    <h3>แจ้งเตือนที่กระดิ่ง</h3>
+    <div class="row three"><label>สต็อกขั้นต่ำ <span class="of"><input name="minStock" type="number" min="0.001" step="any" inputmode="decimal" placeholder="ไม่เตือน" value="${p?.min_stock ?? ''}"><span class="base"></span></span></label></div>
+    <p class="muted small">เตือนเมื่อของที่เบิกได้ รวมทุกคลัง เหลือต่ำกว่านี้</p>
     <h3>หน่วยแพ็ก</h3>
     <div class="form" id="packs">${(p?.packs ?? []).map(packRow).join('')}</div>
     <button type="button" id="add-pack" class="ghost">+ เพิ่มหน่วย เช่น ลัง, พาเลท</button>
@@ -108,7 +111,7 @@ function openProduct(p = null) {
     e.preventDefault();
     const f = form.elements;
     const input = {
-      ...Object.fromEntries(['sku', 'name', 'baseUom', 'barcode', 'category', 'widthMm', 'depthMm', 'heightMm', 'weightKg', 'maxStackLayers'].map((k) => [k, f.namedItem(k).value])),
+      ...Object.fromEntries(['sku', 'name', 'baseUom', 'barcode', 'category', 'widthMm', 'depthMm', 'heightMm', 'weightKg', 'maxStackLayers', 'minStock'].map((k) => [k, f.namedItem(k).value])),
       lotControl: f.lotControl.checked, expiryControl: f.expiryControl.checked,
       packs: [...packs.children].map((row) => Object.fromEntries([...row.querySelectorAll('[data-k]')].map((i) => [i.dataset.k, i.value]))),
     };
@@ -154,5 +157,6 @@ $('#import').addEventListener('click', () => openImport(reload));
 $('#import-sap').addEventListener('click', () => openSapImport({ kind: 'products', done: reload }));
 
 if (await openPage('products')) {
+  $('#filter').value = new URLSearchParams(location.search).get('q') ?? ''; // from an alert
   reload().catch((e) => { $('#msg').className = 'msg err'; $('#msg').textContent = `โหลดสินค้าไม่ได้: ${e.message}`; });
 }

@@ -83,17 +83,17 @@ test('one bad row keeps the whole file out, and every bad row is named', async (
 });
 
 test('the bell counts refused files, per person, until each has been looked at', async () => {
-  ok(await call('POST', '/api/notifications/seen', { ids: (await bell()).items.map((i: any) => i.id) }));
+  ok(await call('POST', '/api/notifications/seen', { files: (await bell()).files.map((i: any) => i.id) }));
   assert.equal((await bell()).count, 0);
   const xls = await send('PO_9.xlsx', ['x']);
   refused(xls, [null, /นามสกุลไฟล์ไม่ตรง ได้ \.xlsx ต้องเป็น \.csv/]);
   await send('PO_9.csv', ['A;B', '1;2']);
   await send('MAT_ok.csv', [MAT, '900001;OIL;CAN;X']);
-  const { count, items } = await bell();
+  const { count, files: items } = await bell();
   assert.deepEqual([count, items.map((i: any) => i.name).sort()], [2, ['PO_9.csv', 'PO_9.xlsx']]);
-  const left = ok(await call('POST', '/api/notifications/seen', { ids: [xls.id] }));
-  assert.deepEqual([left.count, left.items[0].name], [1, 'PO_9.csv']);
-  assert.ok((await bell(ADMIN)).items.some((i: any) => i.id === xls.id), 'someone else has not looked yet');
+  const left = ok(await call('POST', '/api/notifications/seen', { files: [xls.id] }));
+  assert.deepEqual([left.count, left.files[0].name], [1, 'PO_9.csv']);
+  assert.ok((await bell(ADMIN)).files.some((i: any) => i.id === xls.id), 'someone else has not looked yet');
   assert.equal(ok(await call('GET', `/api/files/${xls.id}`)).seen, true);
   assert.equal(ok(await call('GET', `/api/files/${xls.id}`, undefined, ADMIN)).seen, false);
   await send('PO_9.xlsx', ['x']);
@@ -103,10 +103,10 @@ test('the bell counts refused files, per person, until each has been looked at',
 test('a refused file that is sent again once the cause is gone leaves the bell by itself', async () => {
   const lines = [PO, '4500000020;1;A;900077;1;PCS;;1000'];
   const file = await send('PO_20.csv', lines);
-  assert.ok((await bell()).items.some((i: any) => i.id === file.id));
+  assert.ok((await bell()).files.some((i: any) => i.id === file.id));
   await send('MAT_20.csv', [MAT, '900077;NEW;PCS;']);
   assert.deepEqual(taken(await send('PO_20.csv', lines)), [1, 0, 0]);
-  assert.ok(!(await bell()).items.some((i: any) => i.id === file.id));
+  assert.ok(!(await bell()).files.some((i: any) => i.id === file.id));
 });
 
 test('too big, by its size alone; and names that try to be paths', async () => {
