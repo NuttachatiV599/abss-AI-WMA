@@ -44,7 +44,7 @@
 @media print {
   @page { size: A4 portrait; margin: 10mm; }
   body, main.page { display: block; height: auto; padding: 0; overflow: visible; background: #fff; }
-  .side, .bar, #scrim, #msg, .span, .tip, details.on-screen { display: none !important; }
+  .side, .bar, #scrim, #msg, .span, .tip, .on-screen { display: none !important; }
   .print-head { display: flex; justify-content: space-between; align-items: end; border-bottom: .5mm solid #000; padding-bottom: 2mm; } .print-head h1 { margin: 0; font-size: 16pt; } .print-head p { margin: 0; text-align: right; }
   .report { gap: 4mm; max-width: none; font-size: 9.5pt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .tiles { grid-template-columns: repeat(4, 1fr); gap: 3mm; } .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3mm; }

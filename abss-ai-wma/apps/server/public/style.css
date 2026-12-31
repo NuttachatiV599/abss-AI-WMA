@@ -92,6 +92,17 @@ main.page { overflow: auto; padding: 24px; }
 #stage { position: relative; min-height: 0; overflow: hidden; }
 #stage canvas { display: block; }
 .views { position: absolute; left: 12px; top: 12px; display: flex; gap: 6px; z-index: 2; }
+/* the heatmap (heat.js) */
+.legend { max-width: calc(100% - 24px); }
+.heat-bar { position: absolute; left: 12px; top: 52px; z-index: 2; display: flex; flex-wrap: wrap; align-items: start; gap: 6px; max-width: calc(100% - 24px); } .heat-bar select { width: auto; }
+.segments { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
+.segments button { border: 0; border-radius: 0; background: none; color: var(--ink); } .segments button + button { border-left: 1px solid var(--line); }
+.segments [aria-pressed="true"] { background: #e8eefb; color: var(--accent); font-weight: 600; } .segments button:focus-visible { outline-offset: -2px; }
+.legend button { padding: 3px 6px; margin: 0 -3px; border: 0; border-radius: 5px; background: none; color: inherit; font-size: inherit; } .legend button b { color: var(--ink); font-weight: 600; }
+.legend [aria-pressed="true"] { background: #e8eefb; color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
+.heat h2 { margin: 0; font-size: 16px; } .heat p { margin: 4px 0 10px; } #detail:not([hidden]) + .heat { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.ranked { list-style: none; margin: 0 0 12px; padding: 0; } .ranked li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); } .ranked .link { font-size: 14px; }
+.ranked .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); } .ranked .num { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tip { position: absolute; pointer-events: none; background: rgba(29, 36, 51, .92); color: #fff; padding: 6px 9px; border-radius: 6px; font-size: 12.5px; z-index: 3; white-space: nowrap; }
 
 .panel { background: var(--panel); border-left: 1px solid var(--line); overflow: auto; }
@@ -225,6 +236,7 @@ dialog.sap { width: min(820px, 94vw); } .sap .dialog-actions { flex-wrap: wrap; 
   .warehouse select { max-width: 100%; min-width: 0; } .warehouse > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .warehouse .size { display: none; }
   .bell { margin-left: 0; } .bar:not(:has(.warehouse)) .bell { margin-left: auto; } .alerts { position: fixed; left: 12px; right: 12px; top: 64px; width: auto; }
   .search { order: 1; flex-basis: 100%; max-width: none; } .search button { min-height: 40px; }
+  .segments button { padding: 6px 9px; }
   main.twin { grid-template: minmax(0, 1fr) minmax(0, 46%) / minmax(0, 1fr); }
   .panel { border-left: 0; border-top: 1px solid var(--line); }
   main.page { padding: 16px; }

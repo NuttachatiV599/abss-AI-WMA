@@ -49,6 +49,10 @@ What the app does today:
   It shows only what the person may open; anything else on a page that needs a right carries `data-need="<right>"`, and scripts ask `can('<right>')`. A new page = an HTML file, `await openPage('<id>')`, and one line in `NAV`.
 
 - **3D twin** of the published layout: every cell is a frame; its fill height shows how full it is (grey empty, amber partial, blue full, red over).
+- **Heatmap** on the 3D twin (buttons at the top left of คลัง 3D; the view is in the address, `?color=picks&days=30`): **% พื้นที่ใช้** (how full each cell is),
+  **ความถี่หยิบ** (visits to a cell in the last 7, 30, 90 or 365 days; everything saved together is one visit) and **ของนิ่ง** (days since the product was last picked
+  anywhere in the warehouse, or since it came if that was later; goods waiting behind older ones are not idle). Press a colour in the legend to see only those cells.
+  The panel sums it up by zone and lists the ten cells that stand out. Picks from cells deleted or split since are counted beside the map, not on it.
 - **X-Ray search** by SKU, product name, Lot or Location code: matches glow green, the rest turn see-through. `?q=F1-02-03` in the URL works too.
 - **Cell detail**: stock by Lot and expiry, recent movements, block / unblock, and who changed the cell itself and how.
 - **Receive / pick / transfer** in any unit the product has (1 PALLET = 100 CAN), refused when stock or the cell does not allow it.
@@ -270,6 +274,7 @@ there is no Access: set `AWM_DEV_EMAIL` (Docker sets `admin@demo.local`) and sen
 | `db/migrations/013_cycle_counts.sql`, `apps/server/src/cycle-count.ts`, `adjust.ts`, `public/counts.*`, `public/adjust-dialog.js` | Cycle counts: which cells are due, counting, closing; adjustments and their reasons |
 | `db/migrations/026_rfid.sql`, `apps/server/src/rfid.ts`, `public/rfid.*` | RFID: readers and their antennas, tags, and rounds of reading compared with the ledger |
 | `apps/rfid-bridge` | MQTT to AWM: Zebra's messages (`zebra.ts`), a round (`bridge.ts`, `round.ts`), waiting to be sent (`outbox.ts`), a reader that is not there (`simulator.ts`); Docker files for the site |
+| `apps/server/src/heat.ts`, `public/heat.js`, `heat-scale.js` | The heatmap: picks and idle days per cell from the ledger (nothing is stored); the buttons, legend and summary; the bands and colours. |
 | `db/migrations/024_kpi.sql`, `apps/server/src/kpi.ts`, `public/kpi*.{js,css,html}` | The Dashboard: counts per day, week or month; the figures and the Excel sheets (`kpi-text.js`); the charts (`kpi-chart.js`) |
 | `db/migrations/019_history.sql`, `apps/server/src/history.ts`, `public/history.*`, `public/history-text.js` | The ledger and `audit_log` as one timeline; its wording. A new `audit()` action needs a name in `EVENT_TH` (a test checks) |
 | `public/roles.js`, `db/tests/roles.test.ts` | Every right, its default role and the API routes it opens; the test asks every route by role, with each right alone, and without it. A new route goes in it |

@@ -6,6 +6,7 @@ import { drawChart } from './kpi-chart.js';
 import { FIGURES, accuracy, changeOf, faultText, howLong, percent, sheetsOf, spaceUsed, speed, stockRight } from './kpi-text.js';
 import { openPage } from './shell.js';
 import { writeWorkbook } from './spreadsheet.js';
+import { pageUrl } from './warehouses.js';
 
 const PRESETS = [['7', '7 วัน'], ['30', '30 วัน'], ['90', '90 วัน'], ['month', 'เดือนนี้']];
 const PAPER_CHART = 330; // px, about half of A4
@@ -58,7 +59,7 @@ function drawCharts(width) {
 }
 
 const share = (value) => (value === null ? '<span class="muted">วัดไม่ได้</span>' : `<div class="share"><div class="meter"><i style="width:${value}%"></i></div><span>${percent(value)}%</span></div>`);
-const zonesHtml = ({ zones }) => `<section class="card"><h2>พื้นที่ตามโซน ตอนนี้</h2><div class="table-scroll"><table>
+const zonesHtml = ({ zones }) => `<section class="card"><h2>พื้นที่ตามโซน ตอนนี้</h2><p class="on-screen"><a href="${pageUrl('/', state.warehouse)}&color=use">ดูเป็น Heatmap บนคลัง 3D</a></p><div class="table-scroll"><table>
   <thead><tr><th>โซน</th><th class="num">ช่อง</th><th class="num">มีของ</th><th class="num">ปิดอยู่</th><th>ช่องที่มีของ</th><th>เต็มเฉลี่ยเทียบความจุ</th></tr></thead>
   <tbody>${zones.map((z) => `<tr><td class="nowrap"><b>${esc(z.zone)}</b> ${esc(z.name ?? '')}</td><td class="num">${fmt(z.cells)}</td><td class="num">${fmt(z.used)}</td><td class="num">${fmt(z.closed)}</td>
     <td>${share(spaceUsed(z))}</td><td>${share(z.fill === null ? null : z.fill * 100)}</td></tr>`).join('')}</tbody></table></div></section>`;
