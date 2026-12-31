@@ -8,6 +8,7 @@ import { $, HELD_TH, conditionChip, fmt, esc, api, factorOf, findProduct, fullBy
 import { REASON_TH, openAdjust } from './adjust-dialog.js';
 import { openDecision } from './quality-dialog.js';
 import { editsHtml, openCellEditor } from './cell-editor.js';
+import { heatmap } from './heat.js';
 import { inFrontNote, inFrontTotal, movedEarlier } from './in-front.js';
 import { orderPanel } from './order-panel.js';
 import { can, gate, markCurrent, openPage } from './shell.js';
@@ -137,6 +138,8 @@ function buildScene(data) {
   applyHighlight();
 }
 
+/** How high the fill of a cell stands: as full as it is, or all of it when its colour tells something else. */
+const restingRatio = ({ ratio }) => (heat.tall ? 1 : ratio);
 function setFill(fill, cellHeight, ratio) {
   fill.scale.y = Math.max(Math.min(ratio, 1), 0.04) * cellHeight * 0.9;
   fill.position.y = -cellHeight * 0.48 + fill.scale.y / 2;
@@ -191,11 +194,19 @@ function applyHighlight() {
   for (const [id, { loc, frame, fill }] of state.cells) {
     const found = matches?.has(id);
     const selected = state.selected === id;
-    const first = !found && state.moveFirst.has(id);
-    const dim = matches && !found && !first;
-    fill.material.color.setHex(found ? COLORS.found : first ? COLORS.moveFirst : (COLORS[loc.occupancy] ?? COLORS.unknown));
-    fill.material.emissive?.setHex(found ? 0x0c6b2c : 0x000000);
-    fill.material.opacity = dim ? 0.06 : (loc.occupancy === 'empty' && !found ? 0.35 : 0.92);
+    const tint = found ? null : heat.bandOf(id);
+    // on a heatmap a colour means one thing, unless a search or a plan is being shown
+    const first = !found && state.moveFirst.has(id) && (matches || !tint);
+    const dim = matches ? !found && !first : tint?.faded;
+    if (tint && !first) {
+      fill.material.color.setHex(0x000000); // the light may not change the shade: it has to match the legend
+      fill.material.emissive.set(tint.band.color);
+    } else {
+      fill.material.color.setHex(found ? COLORS.found : first ? COLORS.moveFirst : (COLORS[loc.occupancy] ?? COLORS.unknown));
+      fill.material.emissive.setHex(found ? 0x0c6b2c : 0x000000);
+    }
+    const nothing = tint ? !tint.value : loc.occupancy === 'empty';
+    fill.material.opacity = dim ? 0.06 : (nothing && !found ? 0.35 : 0.92);
     fill.material.depthWrite = !dim;
     frame.material.color.setHex(selected ? 0x1d2433 : found ? COLORS.found : first ? COLORS.moveFirst : loc.status === 'blocked' ? COLORS.blocked : COLORS.frame);
     frame.material.opacity = dim ? 0.12 : 1;
@@ -251,7 +262,8 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   if (!id) { tip.hidden = true; return; }
   const { loc } = state.cells.get(id);
   tip.hidden = false;
-  tip.textContent = loc.fill_share !== undefined ? `${loc.code} · ${fullBySize(loc)}` : loc.capacity_qty
+  const says = heat.textOf(id);
+  tip.textContent = says ? `${loc.code} · ${says}` : loc.fill_share !== undefined ? `${loc.code} · ${fullBySize(loc)}` : loc.capacity_qty
     ? `${loc.code} · ${fmt(loc.qty_in_capacity_uom)}/${fmt(loc.capacity_qty)} ${loc.capacity_uom}`
     : loc.code;
   const r = stage.getBoundingClientRect();
@@ -287,6 +299,7 @@ async function select(id) {
   $('#detail-empty').hidden = true;
   el.innerHTML = `
     <div class="code">${d.code}<span class="chip ${d.status}">${STATUS[d.status] ?? d.status}</span>${d.is_customized ? '<span class="chip">แก้หน้างาน</span>' : ''}</div>
+    ${heat.textOf(id) ? `<p class="plain">${esc(heat.textOf(id))}</p>` : ''}
     ${d.capacity_qty ? `
       <div class="meter ${d.occupancy}"><i style="width:${used}%"></i></div>
       <div class="muted">${d.fill_share !== undefined ? fullBySize(d) : `${fmt(d.qty_in_capacity_uom)} / ${fmt(d.capacity_qty)} ${esc(d.capacity_uom)}`}</div>` : ''}
@@ -637,10 +650,11 @@ function unmark() {
     if (o.isInstancedMesh) o.dispose();
   });
   marks.clear();
-  for (const { loc, fill, ratio } of state.cells.values()) {
-    fill.visible = true;
-    setFill(fill, loc.height_mm / 1000, ratio);
-  }
+  for (const { fill } of state.cells.values()) fill.visible = true;
+  settle();
+}
+function settle() {
+  for (const cell of state.cells.values()) setFill(cell.fill, cell.loc.height_mm / 1000, restingRatio(cell));
 }
 for (const el of [$('#plan'), $('#detail')]) el.addEventListener('click', (e) => { if (e.target.dataset.look) lookAt(e.target.dataset.look); });
 $('#plan').addEventListener('click', async (e) => {
@@ -732,6 +746,15 @@ const orders = orderPanel({
   reload,
 });
 
+// ───────────────────────── heatmap ─────────────────────────
+const heat = heatmap({
+  repaint() {
+    if (!plan && !orders.walking()) settle(); // a plan on the floor keeps the heights it drew
+    applyHighlight();
+  },
+  open(id) { lookAt(id); select(id); },
+});
+
 // ───────────────────────── tabs + boot ─────────────────────────
 // Each tab has its own address (#cell, #move, #order), so links can open any of them.
 const MOVES = ['receive', 'pick', 'transfer'];
@@ -753,6 +776,7 @@ async function reload() {
   state.moveFirst = new Set();
   state.scene = await api(`/api/warehouses/${state.warehouse.id}/scene`);
   buildScene(state.scene);
+  await heat.draw(state.scene);
   if (state.scene.locations.length > 0) $('#empty').hidden = true;
   else showEmpty('คลังนี้ยังไม่มีช่องเก็บ', 'วางโครงในหน้าวางผัง 2D แล้วกดเผยแพร่ ช่องจะขึ้นที่นี่ทันที', `<a class="button" href="${pageUrl('/layout.html', state.warehouse)}">วางผัง 2D</a>`);
 }

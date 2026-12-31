@@ -34,7 +34,9 @@
         <button data-view="top">มุมบน</button>
         <button data-view="front">ด้านหน้า</button>
       </div>
-      <ul class="legend" aria-label="สีความจุ">
+      <div id="heat-bar" class="heat-bar"></div>
+      <ul id="heat-legend" class="legend" aria-label="สีของ Heatmap" hidden></ul>
+      <ul id="legend" class="legend" aria-label="สีความจุ">
         <li><i class="sw empty"></i>ว่าง</li>
         <li><i class="sw partial"></i>บางส่วน</li>
         <li><i class="sw full"></i>เต็ม</li>
@@ -57,6 +59,7 @@
       <div class="tab" id="tab-cell">
         <p id="detail-empty" class="muted">คลิกช่องบนโมเดล 3D หรือค้นหาเพื่อดูรายละเอียด</p>
         <div id="detail" hidden></div>
+        <section id="heat" class="heat" aria-label="สรุป Heatmap" hidden></section>
       </div>
 
       <div class="tab" id="tab-move" hidden>

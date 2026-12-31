@@ -21,7 +21,7 @@ const READ_COUNTS = [`GET ${W}/counts`, `GET ${W}/counts/:countId`, `GET ${W}/op
 
 export const RIGHTS = [
   { group: 'งานหน้าคลัง', id: 'view', role: 'viewer', locked: true, name: 'ดูข้อมูลคลัง', what: 'คลัง 3D ค้นหาของ สินค้า และแผนสำรอง', api: [
-    'GET /api/warehouses', 'GET /api/sites', `GET ${W}/elsewhere`, `GET ${W}/scene`, `GET ${W}/search`, `GET ${W}/moved`,
+    'GET /api/warehouses', 'GET /api/sites', `GET ${W}/elsewhere`, `GET ${W}/scene`, `GET ${W}/heat`, `GET ${W}/search`, `GET ${W}/moved`,
     'GET /api/locations/:id', 'GET /api/products', 'GET /api/templates', `GET ${W}/backup`, `POST ${W}/backup/exported`] },
   { group: 'งานหน้าคลัง', id: 'receive', role: 'operator', name: 'รับของเข้า', what: 'รับเข้าช่อง และรับตามใบสั่งซื้อ', api: [
     'POST /api/movements', `POST ${W}/putaway`, ...READ_PURCHASES, `POST ${W}/purchases/:orderId/receive`, `GET ${W}/quality`] },

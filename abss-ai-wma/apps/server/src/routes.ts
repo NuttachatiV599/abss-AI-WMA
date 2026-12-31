@@ -28,6 +28,7 @@ import { importPlan } from './plan-file.ts';
 import { listProducts, createProduct, updateProduct, deleteProduct, importProducts } from './products.ts';
 import { getOpening, importOpening, addFoundLine, saveCounts, removeLine, confirmOpening, cancelOpening } from './opening.ts';
 import { getEvent, listHistory } from './history.ts';
+import { getHeat } from './heat.ts';
 import { getKpi } from './kpi.ts';
 import { listAlerts, saveAlertSettings } from './alerts.ts';
 import { markBell, readBell } from './bell.ts';
@@ -245,6 +246,8 @@ export function createApi(connectFor: (c: Context) => Connect, identify: Identif
 
   app.put('/api/warehouses/:id/orders/:orderId/error', (c) => reply(c, 'pick orders ship', async (tx, me) => reportError(tx, uuidParam(c, 'id'), uuidParam(c, 'orderId'), await body(c), me.email)));
 
+  // What the 3D floor's heatmap needs besides the scene.
+  app.get('/api/warehouses/:id/heat', (c) => reply(c, 'view', (tx) => getHeat(tx, uuidParam(c, 'id'), c.req.query())));
   app.get('/api/warehouses/:id/kpi', (c) => reply(c, 'kpi', (tx) => getKpi(tx, uuidParam(c, 'id'), c.req.query())));
 
   // Receive a quantity and let the system choose the cells. Called twice too: the plan, then the same plan with save = true.
